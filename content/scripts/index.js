@@ -86,6 +86,23 @@ Zotero.WPSCitation = {
 			// PreferencePanes initialization.
 			Zotero.Promise.delay(5000).then(() => ensurePrefsPane()).catch(() => {});
 
+			// Startup auto-install: detect WPS and install/repair the add-in
+			// without any user action (the whole point of the plugin). Silent
+			// no-op when healthy / no WPS / user uninstalled (autoInstall pref);
+			// a real install toasts once — restart WPS and trust the add-in.
+			Zotero.Promise.delay(8000).then(async () => {
+				try {
+					const r = await WPS.Core.ensureInstalled();
+					if (r?.changed) {
+						if (r.ok) WPS.Util.toast('WPS Citation', `${r.message} 重启 WPS 后生效。`);
+						else log('auto-install not fully healthy', (r.issues ?? []).join('；'));
+					}
+				}
+				catch (e) {
+					log('auto-install failed', e?.message ?? e);
+				}
+			}).catch(() => {});
+
 			// Weekly update check (GitHub releases; CDN download fallback).
 			try {
 				WPS.Update.register();

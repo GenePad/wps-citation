@@ -41,10 +41,10 @@ update.json               Zotero 原生更新清单（CI 维护；插件的每�
 3. **桥端自己做事务槽位管理者**：Zotero 服务端从不复位 `HTTPIntegrationClient.inProgress`，远程客户端第二条命令起永远拿 503——所以 `tx` 事务状态记在 wps.js 里，Document.complete 后主动 `finish()` 复位，靠加载项 5s 心跳识别「WPS 中途被关掉」的僵尸事务（`abandon()`），并重置 `sendCommandPromise` 命令链（见坑 2）。
 4. **加载项发现 Zotero 的方式**：桥基址先试上次用过的端口，再扫 Zotero 官方端口段 23119–23131（Connector 与本插件同段；`httpServer.enabled` 关闭时什么都扫不到，端点根本不存在）。令牌校验失败回 403 + 中文修复指引；协议层把 403 归类为「配对失效」、连不上归类为「无法连接 Zotero」。
 5. **选项卡刻意不叫「Zotero」**：`%APPDATA%\Microsoft\Word\STARTUP\` 里的 Word 模板（官方 `Zotero.dotm`）会被 WPS 兼容加载成英文「Zotero」选项卡，重名会混淆排查——所以叫「zotero citation in WPS」；功能标签用「参考文献列表」（不用旧称「书目」）。
-6. **幂等安装器**：内容已正确且登记无误时什么都不动（WPS 对内容变化会重新弹「已被修改，是否继续加载」，无谓重写等于每次修复都让用户多点一次确认）。`force:true` 才无条件重写。先写 `<dir>.tmp` 再 `IOUtils.move(tmp, dir, {noOverwrite:true})`（Gecko 140 无 IOUtils.rename）。
+6. **幂等安装器 + 启动自动安装**：内容已正确且登记无误时什么都不动（WPS 对内容变化会重新弹「已被修改，是否继续加载」，无谓重写等于每次修复都让用户多点一次确认）。`force:true` 才无条件重写。先写 `<dir>.tmp` 再 `IOUtils.move(tmp, dir, {noOverwrite:true})`（Gecko 140 无 IOUtils.rename）。**启动自动安装**（`ensureInstalled()`，启动约 8s 后跑）：检测到 WPS 且加载项不健康（缺失/被改动/版本过旧——含本插件升级）就自动装好并 toast 一次；healthy / 没装 WPS 时静默。受 pref `autoInstall`（默认 true）把关——**`uninstall()` 必须把它关掉**（否则卸载会在下次启动被装回来），`install()` 把它重新打开（「重新安装/修复」=「撤销卸载」）。首次装插件 → 重启 Zotero → 自动装好，全程零设置操作。
 7. **wps-addon 与 dsh-in-zotero 的 word 引擎共享 HTML 摊平规则**（`js/html.js` ↔ dsh-in-zotero 的 `htmlruns.js`）：两边对同一段 citeproc HTML 必须给出相同文字与 spans。dsh-in-zotero 的 `tests/word.test.mjs` 会在本仓库存在时做交叉校验——**改 html.js 的摊平规则必须两边同步**。
 8. **双更新通道**：① Zotero 原生更新器读 manifest 的 `update_url`（指向本仓库 main 的 `update.json`，CI 在 tag 构建时 append 新版本条目并提交回 main）；② 插件自带的每周检查（`update.js`，pref `autoUpdate` 默认开、`lastUpdateCheck` 记时间戳）走 Releases API，发现新版 toast 后**自动下载安装**，下载依次试 gh-proxy.com / ghfast.top / ghproxy.net CDN 前缀、GitHub 直连兜底（镜像优先——直连在部分网络被墙或最慢，2026-11 实测 gh-proxy 1.9s vs 直连 7.9s）。设置面板「插件更新」提供手动检查 + 下载安装 + 发行说明渲染（markdown 先整体 HTML 转义再打标，杜绝注入）。`lastUpdateCheck` 是 ms 纪元——**必须存字符串 pref**（setIntPref 是 int32，Date.now() 会静默回绕）。
-9. **提示词分界（dsh-in-zotero 侧已写明）**：要生成一个带引文的新文档文件，用 dsh 的 `zotero_word_write`（引文域由工具直接写入）；在 WPS 里正在编辑的文档上交互式插引文，才走本插件的加载项。本插件没有 agent 工具，dsh 会话里只能引导用户点设置面板的「一键安装」。
+9. **提示词分界（dsh-in-zotero 侧已写明）**：要生成一个带引文的新文档文件，用 dsh 的 `zotero_word_write`（引文域由工具直接写入）；在 WPS 里正在编辑的文档上交互式插引文，才走本插件的加载项。本插件没有 agent 工具，dsh 会话里只能引导用户安装本插件（下载 xpi → Zotero 从文件安装）——装好后的加载项安装由启动自动安装完成，agent 无需也不可代劳。
 
 ## /wps-citation/* 端点（令牌守卫，查询串 `?t=`）
 

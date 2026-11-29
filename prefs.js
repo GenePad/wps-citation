@@ -9,6 +9,12 @@
 pref("extensions.zotero.wps-citation.autoUpdate", true);
 pref("extensions.zotero.wps-citation.lastUpdateCheck", 0);
 
+// Startup auto-install of the WPS add-in: detect WPS on every Zotero start
+// and install/repair the jsaddons payload without user action. uninstall()
+// turns this OFF (an explicit uninstall must stick), install() turns it back
+// ON — the settings pane's reinstall button is the "undo my uninstall".
+pref("extensions.zotero.wps-citation.autoInstall", true);
+
 // The pairing token shared with the installed WPS add-in has NO default
 // here: it is generated once on first use and lives on the user branch
 // (extensions.zotero.wps-citation.token, 40 random chars). A declared

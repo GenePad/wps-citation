@@ -365,11 +365,29 @@ WPS.Core = (() => {
 	}
 
 	/**
+	 * 启动自动安装：检测到 WPS 且加载项缺失/被改动/版本过旧时自动装好——
+	 * 用户装完本插件重启 Zotero 即完成整个安装，无需进设置。幂等（healthy 时
+	 * 什么都不动），WPS 没装时静默跳过。
+	 *
+	 * 受 autoInstall pref 把关：uninstall() 把它关掉（否则卸载会在下次启动被
+	 * 装回来），install() 把它重新打开——「一键安装」就是「重新安装」。
+	 */
+	async function ensureInstalled() {
+		if (WPS.Util.prefGet('autoInstall', true) === false) return { ok: true, skipped: 'pref' };
+		const before = await overview();
+		if (!before.wps) return { ok: true, skipped: 'no-wps' };
+		if (before.healthy) return { ok: true, skipped: 'healthy' };
+		return install({});
+	}
+
+	/**
 	 * 安装 / 修复。文件内容已经正确且登记无误时什么都不动（WPS 对内容变化会重新
 	 * 弹「是否继续加载」，无谓的重写等于每次修复都让用户多点一次）。
 	 * @param {{force?: boolean}} [options] force 为 true 时无条件重写
 	 */
 	async function install({ force = false } = {}) {
+		// 手动安装/修复重新开启启动自动安装（uninstall 关掉它）——「一键安装」即「重新安装」
+		WPS.Util.prefSet('autoInstall', true);
 		const before = await overview();
 		if (!before.wps) {
 			const hint = Zotero.isMac
@@ -417,6 +435,9 @@ WPS.Core = (() => {
 	}
 
 	async function uninstall() {
+		// 关掉启动自动安装：不关的话，卸载在下次 Zotero 启动时会被装回来。
+		// 「一键安装」/面板开关随时可以重新打开。
+		WPS.Util.prefSet('autoInstall', false);
 		const dir = addonDir();
 		await removeDir(dir);
 		for (const stale of await staleDirs()) await removeDir(stale);
@@ -699,7 +720,7 @@ WPS.Core = (() => {
 	return {
 		ADDON_NAME, ADDON_VERSION, ADDON_FILES, COMMANDS,
 		token, detectWps, jsaddonsDir, addonDir,
-		status, install, uninstall,
+		status, install, uninstall, ensureInstalled,
 		register, unregister,
 		_internals: { rewritePublish, findPublishEntry, addonElement, publishItems, sameTree }, // 离线测试用
 	};

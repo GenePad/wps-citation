@@ -10,14 +10,14 @@
 
 ## 安装
 
-1. 下载 [`wps-citation-1.0.1.xpi`](https://github.com/GenePad/wps-citation/releases/latest)（Release 资产），Zotero → 工具 → 插件 → 齿轮 → Install Plugin From File。
-2. 重启 Zotero，打开 设置 → 「WPS 文字引用」，点「**一键安装 WPS Zotero 引用插件**」。
+1. 下载 [`wps-citation-1.0.2.xpi`](https://github.com/GenePad/wps-citation/releases/latest)（Release 资产），Zotero → 工具 → 插件 → 齿轮 → Install Plugin From File。
+2. 重启 Zotero——**没有别的步骤了**：插件启动时会自动检测本机 WPS 并把引用加载项装好（toast 提示一次）。
 3. 完全退出 WPS（关掉所有 WPS 窗口），重新打开。
 4. 打开文档时 WPS 会弹一次「加载项 zotero-in-wps 首次加载，是否信任？」——点「确定」。
 
 之后在 WPS 文字里打开任意文档，功能区即出现「zotero citation in WPS」选项卡。插引文时弹出的选择窗口属于 Zotero，操作期间保持 Zotero 在运行。
 
-**平台支持**：Windows 与 Linux（官方 deb/rpm 包，装在 `/opt/kingsoft/wps-office`，实测 WPS Office 12.1.2 / WSL Ubuntu 22.04）；macOS 尚未实测支持。
+**设置面板**（设置 → 「WPS 文字引用」）只做三件事：看安装状态、卸载、重新安装/修复——平时无需进入。「卸载」会同时关闭启动自动安装（否则下次启动会装回来），「重新安装 / 修复」把它重新打开。**平台支持**：Windows 与 Linux（官方 deb/rpm 包，装在 `/opt/kingsoft/wps-office`，实测 WPS Office 12.1.2 / WSL Ubuntu 22.04）；macOS 尚未实测支持。
 
 ## 自动更新
 
@@ -29,8 +29,8 @@
 
 ## 从 dsh-in-zotero 迁移
 
-- dsh-in-zotero 0.1.36+ 不再带 WPS 功能；`zotero_wps_fix` 工具移除，dsh 会话里 agent 只会引导用户装本插件。
-- 已装好的 WPS 加载项需要**点一次「一键安装」重新配对**（本插件用自己的配对令牌，与旧插件无关）；WPS 会再弹一次「已被修改，是否继续加载」，点「确定」。
+- dsh-in-zotero 0.1.36+ 不再带 WPS 功能；`zotero_wps_fix` 工具移除，dsh 会话里 agent 只会引导用户安装本插件。
+- 装好本插件后**自动重新配对**（本插件用自己的配对令牌，与旧插件无关）；WPS 会再弹一次「已被修改，是否继续加载」，点「确定」。
 - 文档里已经插入的引文域不受任何影响。
 
 ## 开发
