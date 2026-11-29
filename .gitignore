@@ -1,0 +1,5 @@
+*.xpi
+node_modules/
+.logs/
+out.log
+err.log

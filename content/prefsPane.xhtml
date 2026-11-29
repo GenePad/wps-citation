@@ -1,0 +1,28 @@
+<groupbox>
+	<label><html:h2>WPS 文字引用</html:h2></label>
+	<label class="dsh-hint" id="wpsc-status">正在检测 WPS 与加载项状态…</label>
+	<hbox align="center">
+		<button id="wpsc-fix" label="一键安装 WPS Zotero 引用插件"/>
+		<button id="wpsc-uninstall" label="卸载" disabled="true"/>
+	</hbox>
+	<label class="dsh-hint" id="wpsc-result" hidden="true" style="white-space: pre-wrap;"/>
+	<label class="dsh-hint">给 WPS 文字装上与 Word 版同款的 Zotero 引用：「zotero citation in WPS」选项卡（添加/编辑引文、添加/编辑参考文献列表、插入笔记、插入批注、文档首选项、刷新、取消链接等），文档格式与 Word 版互通。选项卡刻意不叫「Zotero」，免得和 Word 模板兼容加载出的英文 Zotero 选项卡混淆。走 WPS 官方 JS 加载项——个人版可用、不需要 VBA、不联网、不需要管理员权限。WPS 里没有 zotero citation in WPS 选项卡、点了没反应或提示连不上 Zotero 时点「一键安装」；安装或升级后需重启 WPS，首次加载时 WPS 会问一次是否信任该加载项，点「确定」即可。</label>
+</groupbox>
+
+<groupbox>
+	<label><html:h2>插件更新</html:h2></label>
+	<checkbox label="每周自动检查更新（发现新版本时自动下载并安装，GitHub 不可达时走 CDN 镜像）"
+		preference="extensions.zotero.wps-citation.autoUpdate"/>
+	<label class="dsh-hint">自动检查每周至多一次、静默进行；无论开关如何，都可在下方手动检查并查看远端发行说明。</label>
+	<hbox align="center">
+		<label id="wpsc-update-versions" flex="1">当前版本 …　·　远端最新 …</label>
+		<button id="wpsc-update-check" label="检查更新"/>
+		<button id="wpsc-update-install" label="下载并安装" disabled="true"/>
+	</hbox>
+	<label class="dsh-hint" id="wpsc-update-status" hidden="true"/>
+	<vbox id="wpsc-release-box" hidden="true">
+		<html:h3 id="wpsc-release-title" style="margin: 6px 0 2px; font-weight: 600;">远端发行说明</html:h3>
+		<html:div id="wpsc-release-notes" class="wpsc-release-notes"
+			style="max-height: 280px; overflow-y: auto; padding: 6px 10px; line-height: 1.5; border: 1px solid var(--fill-quinary, rgba(128,128,128,.35)); border-radius: 5px;"/>
+	</vbox>
+</groupbox>
