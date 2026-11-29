@@ -1,60 +1,86 @@
 # WPS Citation
 
-[Zotero](https://www.zotero.org/) 引用 × WPS 文字：给 WPS Writer 装上与 Word 版同款的 Zotero 引用插件——功能区出现「**zotero citation in WPS**」选项卡：添加/编辑引文、添加/编辑参考文献列表、插入笔记、插入批注、文档首选项、刷新、取消链接。
+给 Zotero 加上 **WPS 文字（WPS Writer）的文献引用支持**。Zotero 官方的文字处理软件集成只有 Word、LibreOffice 和 Google Docs，没有 WPS——本插件把它补上：装好后 WPS 功能区多一个「**zotero citation in WPS**」选项卡，用法与 Word 版一致。
 
-走 WPS 官方 **JS 加载项**通道：个人版可用、不需要 VBA、不联网、不需要管理员权限。写出的引文域与 Word 版 Zotero 插件逐字节同构——在 Word 和 WPS 之间来回改同一篇文档都能识别。
-
-> 选项卡刻意不叫「Zotero」：`%APPDATA%\Microsoft\Word\STARTUP\` 里的 Word 模板（官方 `Zotero.dotm`）会被 WPS 兼容加载成英文「Zotero」选项卡，重名会混淆排查。
-
-本插件由 [dsh-in-zotero](https://github.com/Masterchiefm/dsh-in-zotero) 0.1.35 的「WPS 文字引用」功能独立而成（0.1.36 起该插件只留提示词指引本仓库）。
+- 添加 / 编辑引文
+- 添加 / 编辑参考文献列表
+- 插入笔记、插入批注
+- 文档首选项、刷新、取消引文链接
 
 ## 安装
 
-1. 下载 [`wps-citation-1.0.2.xpi`](https://github.com/GenePad/wps-citation/releases/latest)（Release 资产），Zotero → 工具 → 插件 → 齿轮 → Install Plugin From File。
-2. 重启 Zotero——**没有别的步骤了**：插件启动时会自动检测本机 WPS 并把引用加载项装好（toast 提示一次）。
-3. 完全退出 WPS（关掉所有 WPS 窗口），重新打开。
-4. 打开文档时 WPS 会弹一次「加载项 zotero-in-wps 首次加载，是否信任？」——点「确定」。
+1. 从 [Releases](https://github.com/GenePad/wps-citation/releases/latest) 下载 `wps-citation-<版本>.xpi`。
+2. Zotero → 工具 → 插件。
 
-之后在 WPS 文字里打开任意文档，功能区即出现「zotero citation in WPS」选项卡。插引文时弹出的选择窗口属于 Zotero，操作期间保持 Zotero 在运行。
+   ![Zotero 菜单栏「工具」下拉菜单里的「插件」](docs/screenshots/01-zotero-tools-plugins.png)
 
-**设置面板**（设置 → 「WPS 文字引用」）只做三件事：看安装状态、卸载、重新安装/修复——平时无需进入。「卸载」会同时关闭启动自动安装（否则下次启动会装回来），「重新安装 / 修复」把它重新打开。**平台支持**：Windows 与 Linux（官方 deb/rpm 包，装在 `/opt/kingsoft/wps-office`，实测 WPS Office 12.1.2 / WSL Ubuntu 22.04）；macOS 尚未实测支持。
+3. 点右上角的齿轮 → Install Plugin From File…。
 
-## 自动更新
+   ![插件管理器右上角齿轮菜单里的 Install Plugin From File…](docs/screenshots/02-install-plugin-from-file.png)
 
-两层机制，与 [dsh-in-zotero](https://github.com/Masterchiefm/dsh-in-zotero) 完全同款：
+4. 选中下载好的 xpi，点「打开」。
 
-- **每周自动检查**（默认开启，可在设置 → 「插件更新」关闭）：启动约 90 秒后静默查 GitHub Releases，发现新版本自动**下载并安装**——下载依次尝试 gh-proxy.com / ghfast.top / ghproxy.net CDN 镜像、GitHub 直连兜底（镜像优先：直连在部分网络下被墙或最慢），重启 Zotero 生效。
-- **手动检查更新**：设置 → 「插件更新」→「检查更新」——显示当前版本、远端最新版本与远端发行说明（Markdown 渲染，链接用 Zotero 打开），「下载并安装」走同一条 CDN 链。
-- Zotero 原生更新器也在并行工作（manifest 的 `update_url` 指向本仓库 `update.json`，与上面读的是同一个清单）。
+   ![文件选择框里选中的 wps-citation.xpi](docs/screenshots/03-select-xpi.png)
 
-## 从 dsh-in-zotero 迁移
+5. 装好了——列表里出现「WPS Citation」。重启 Zotero。没有别的步骤了——插件启动时会自动检测本机 WPS 并装好引用加载项（toast 提示一次）。
 
-- dsh-in-zotero 0.1.36+ 不再带 WPS 功能；`zotero_wps_fix` 工具移除，dsh 会话里 agent 只会引导用户安装本插件。
-- 装好本插件后**自动重新配对**（本插件用自己的配对令牌，与旧插件无关）；WPS 会再弹一次「已被修改，是否继续加载」，点「确定」。
-- 文档里已经插入的引文域不受任何影响。
+   ![插件列表里出现 WPS Citation](docs/screenshots/04-installed.png)
 
-## 开发
+6. 完全退出 WPS（关掉所有 WPS 窗口），重新打开。
 
-```bash
-node scripts/check.mjs        # 语法检查
-node scripts/build-xpi.mjs    # 打包 wps-citation.xpi（校验加载项文件清单）
-node tests/wps.test.mjs       # 离线测试（无需 Zotero / WPS）
-```
+7. 打开文档时 WPS 会问一次「加载项 zotero-in-wps 首次加载，是否信任？」——点「确定」。
 
-仓库布局、架构决策与实机坑全集见 [AGENTS.md](AGENTS.md)。
+   ![WPS 文字弹出的「是否信任」提示](docs/screenshots/06-wps-trust-dialog.png)
 
-## 发布
+之后在 WPS 文字里打开任意文档，功能区就有「zotero citation in WPS」选项卡。插引文时弹出的选择窗口属于 Zotero，操作期间保持 Zotero 在运行。
 
-三步（CI 自动完成其余）：
+如果要更新、卸载或修复，在 编辑 → 设置 → 「WPS 文字引用」里进行：
 
-1. `manifest.json` 与 `package.json` 两处版本号同步改；
-2. 提交并打 tag：`git tag vX.Y.Z && git push origin vX.Y.Z`；
-3. GitHub Actions（`.github/workflows/release.yml`）自动：语法检查 → 构建 → 发布 Release（`wps-citation-<版本>.xpi`）→ 把新版本 append 进根目录 `update.json` 并提交回 main（Zotero 原生更新器与插件内每周检查读它）。
+![Zotero 设置里的「WPS 文字引用」面板](docs/screenshots/05-settings-pane.png)
 
-## 诊断
+## 使用
 
-`POST http://127.0.0.1:23119/wps-citation/status?t=<token>`——token 在 Zotero profile 的 `prefs.js`（`extensions.zotero.wps-citation.token`）。返回加载项安装/登记/健康状态；`install {force:true}` / `uninstall` 与设置面板按钮同一代码路径。Zotero 换端口时扫 23119-23131。
+1. 点功能区顶部的「zotero citation in WPS」选项卡，进入引用插件。
+
+   ![WPS 功能区里的「zotero citation in WPS」选项卡](docs/screenshots/07-ribbon-tab.png)
+
+2. 把光标放到要引用的位置，点「添加/编辑引文」。
+
+   ![选项卡里的「添加/编辑引文」按钮](docs/screenshots/08-add-citation.png)
+
+3. 首次使用会让你选择参考文献格式，选好点 OK。
+
+   ![Zotero 文档首选项：选择参考文献样式](docs/screenshots/09-choose-style.png)
+
+4. 在弹出的 Zotero 引文框里搜索你要引用的文献，回车插入。
+
+   ![Zotero 引文框：搜索要引用的文献](docs/screenshots/10-search-item.png)
+
+5. 引文插到了光标处（这里用的是 Nature 格式，所以显示为编号）。
+
+   ![光标处插入的引文](docs/screenshots/11-citation-inserted.png)
+
+6. 文章的结尾，我们一般都要插入参考文献列表：把光标放到列表要出现的位置，点「添加/编辑参考文献列表」。
+
+   ![选项卡里的「添加/编辑参考文献列表」按钮](docs/screenshots/12-add-bibliography.png)
+
+7. 参考文献列表自动生成。
+
+   ![生成后的参考文献列表](docs/screenshots/13-bibliography-inserted.png)
+
+8. 如果你要更改参考文献的引用格式，点「文档首选项」，选择一个你需要的，点 OK。
+
+   ![「文档首选项」里改选 APA 格式](docs/screenshots/14-change-style.png)
+
+9. 全文的引文和参考文献列表自动更新成新格式。
+
+   ![改成 APA 格式后的引文和参考文献列表](docs/screenshots/15-style-updated.png)
+
+## 推广
+
+- **[dsh-in-zotero](https://github.com/Masterchiefm/dsh-in-zotero)** — 将 deepseek-harness 整合到 Zotero 里：支持划词翻译、文献解读整理、综述带引用撰写，以及新插件功能开发的能力。
+- **[GenePad.cn](https://genepad.cn)** — 基因质粒图谱查看和编辑的程序。
 
 ## 许可
 
-[MIT](LICENSE)
+[MIT](LICENSE)。开发、发布与诊断见 [AGENTS.md](AGENTS.md)。
