@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "WPS Citation",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "WPS 文字里的 Zotero 引用：给 WPS 装上「zotero citation in WPS」选项卡（添加/编辑引文、参考文献列表、笔记、批注、刷新），文档格式与 Word 版互通。走 WPS 官方 JS 加载项通道——个人版可用、不需要 VBA、不联网、不需要管理员权限。",
   "homepage_url": "https://github.com/GenePad/wps-citation",
   "author": "GenePad contributors",

@@ -99,6 +99,13 @@ check('ribbon: prefs icon is a gear (no sun rays), help icon exists and is refer
 check('ribbon: help opens the official site via the bridge openUrl op',
 	ribbonJs.includes("const HELP_URL = 'https://genepad.cn/wps-citation'") && ribbonJs.includes("ZW.Protocol.openUrl(HELP_URL)")
 	&& read('content/scripts/wps.js').includes("'openUrl'") && /launchURL/.test(read('content/scripts/wps.js')))
+check('ribbon: help prefers the WPS-owned ShowDialog window (never behind WPS), system browser only as last resort',
+	ribbonJs.includes('async function openHelp')
+	&& ribbonJs.includes("wps.ShowDialog(HELP_URL, '帮助', 980, 680, false)")
+	&& ribbonJs.indexOf('ShowDialog(HELP_URL') >= 0
+	&& ribbonJs.indexOf('ShowDialog(HELP_URL') < ribbonJs.indexOf('ZW.Protocol.openUrl(HELP_URL)'))
+check('ribbon: help probes reachability first so an offline/not-live site explains itself instead of showing a blank window',
+	ribbonJs.includes("mode: 'no-cors'") && ribbonJs.includes('HELP_PROBE_MS'))
 
 // ---------------------------------------------------------------- add-on scripts (WPS side)
 

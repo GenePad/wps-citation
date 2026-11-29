@@ -5,7 +5,7 @@
      onAction 统一走 js/ribbon.js 的 OnAction（按按钮 id 分发到 Zotero 集成命令）。
      布局：添加/编辑引文与添加/编辑参考文献列表是两个紧贴的大块，插入笔记/插入
      批注缩成文档首选项那样的小按钮、放在参考文献列表右侧；最右侧「关于与帮助」
-     是两个竖排小按钮（帮助在系统默认浏览器里打开帮助网页）。 -->
+     是两个竖排小按钮（帮助优先用 WPS 内置浏览器开网页，见 ribbon.js 的 openHelp）。 -->
 <customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnAddinLoad">
   <ribbon startFromScratch="false">
     <tabs>
@@ -21,7 +21,7 @@
         </group>
         <group id="zoteroWpsAboutGroup" label="关于与帮助">
           <button id="btnAbout" label="关于" onAction="OnAction" getImage="GetImage" supertip="zotero citation in WPS 的版本与修复入口。" keytip="H"/>
-          <button id="btnHelp" label="帮助" onAction="OnAction" getImage="GetImage" supertip="在系统默认浏览器里打开帮助网页（使用说明与常见问题）：genepad.cn/wps-citation。" keytip="W"/>
+          <button id="btnHelp" label="帮助" onAction="OnAction" getImage="GetImage" supertip="打开帮助网页（使用说明与常见问题）：genepad.cn/wps-citation。优先用 WPS 内置浏览器打开；不可用时用系统默认浏览器。" keytip="W"/>
         </group>
       </tab>
     </tabs>

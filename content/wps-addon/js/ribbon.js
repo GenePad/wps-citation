@@ -24,8 +24,9 @@ const ZW_COMMANDS = {
 	btnUnlink: 'removeCodes',
 };
 
-// 帮助网页（还在搭建中，上线即用；经 Zotero 桥用系统默认浏览器打开）
+// 帮助网页（还在搭建中，上线即用）
 const HELP_URL = 'https://genepad.cn/wps-citation';
+const HELP_PROBE_MS = 2500; // 可达性探测超时：没上线/没网时别让人对着空窗等
 
 function OnAction(control) {
 	const id = control && control.Id;
@@ -34,14 +35,47 @@ function OnAction(control) {
 		return true;
 	}
 	if (id === 'btnHelp') {
-		void ZW.Protocol.openUrl(HELP_URL).catch((e) => {
-			void ZW.Dialog.info('打不开帮助网页：' + String((e && e.message) || e) + '\n\n也可以手动访问：' + HELP_URL);
-		});
+		void openHelp();
 		return true;
 	}
 	const command = ZW_COMMANDS[id];
 	if (command) void ZW.Protocol.run(command);
 	return true;
+}
+
+/**
+ * 打开帮助网页，从里到外三层：
+ *   ① wps.ShowDialog 开 WPS 自家窗口加载页面——「内建浏览器」，窗口归 WPS 所有，
+ *     天然盖在 WPS 上，不存在系统浏览器被前台锁压到 WPS 后面的问题；
+ *   ② WPS 太老没有 ShowDialog 时，经 Zotero 桥用系统默认浏览器打开（这个仍可能
+ *     被 WPS 挡住，是兜底路径）；
+ *   ③ 打开前先探测可达性：网页还没上线 / 没有网络时直接明说，不弹一个空白窗。
+ */
+async function openHelp() {
+	try {
+		const controller = typeof AbortController === 'function' ? new AbortController() : null;
+		const timer = controller ? setTimeout(() => controller.abort(), HELP_PROBE_MS) : null;
+		try {
+			await fetch(HELP_URL, { mode: 'no-cors', signal: controller ? controller.signal : undefined });
+		}
+		finally {
+			if (timer) clearTimeout(timer);
+		}
+	}
+	catch (e) {
+		void ZW.Dialog.alert('帮助网页暂时无法访问（可能还没上线，或当前没有网络）：\n' + HELP_URL, 2, 0);
+		return;
+	}
+	try {
+		if (typeof wps === 'object' && wps && typeof wps.ShowDialog === 'function') {
+			wps.ShowDialog(HELP_URL, '帮助', 980, 680, false);
+			return;
+		}
+	}
+	catch (e) { /* 落到系统浏览器兜底 */ }
+	void ZW.Protocol.openUrl(HELP_URL).catch((e) => {
+		void ZW.Dialog.info('打不开帮助网页：' + String((e && e.message) || e) + '\n\n也可以手动访问：' + HELP_URL);
+	});
 }
 
 function aboutText() {
