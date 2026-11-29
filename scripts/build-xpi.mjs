@@ -19,9 +19,9 @@ const PACK_FILES = [
 	'prefs.js',
 ]
 
-// Same discipline as dsh-in-zotero: wps.js (the installer) lists the files it
-// copies out of content/wps-addon/. js/config.js is the one exception — it is
-// generated at install time (it carries the pairing token).
+// wps.js (the installer) lists the files it copies out of content/wps-addon/.
+// js/config.js is the one exception — it is generated at install time (it
+// carries the pairing token).
 const ADDON_DIR = path.join(ROOT, 'content', 'wps-addon')
 const wpsSource = fs.readFileSync(path.join(ROOT, 'content', 'scripts', 'wps.js'), 'utf8')
 const addonMatch = /const ADDON_FILES = \[([\s\S]*?)\];/.exec(wpsSource)

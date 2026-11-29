@@ -110,10 +110,19 @@ Zotero.WPSCitation = {
 			catch (e) {
 				log('update checker register failed', e);
 			}
+
+			// Force integration dialogs (doc prefs / citation) above WPS on Windows.
+			try {
+				WPS.Focus.register();
+			}
+			catch (e) {
+				log('focus register failed', e);
+			}
 		},
 
 		onShutdown() {
 			try { WPS.Core.unregister(); } catch (e) { /* best effort */ }
+			try { WPS.Focus.unregister(); } catch (e) { /* best effort */ }
 			delete Zotero.WPSCitation;
 		},
 	},

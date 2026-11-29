@@ -31,7 +31,7 @@ WPS.Core = (() => {
 		'index.html', 'ribbon.xml', 'dialog.html',
 		'js/html.js', 'js/dialog.js', 'js/document.js', 'js/protocol.js', 'js/ribbon.js',
 		'images/about.svg', 'images/annotation.svg', 'images/bibliography.svg', 'images/citation.svg',
-		'images/note.svg', 'images/prefs.svg', 'images/refresh.svg', 'images/unlink.svg', 'images/zotero.svg',
+		'images/help.svg', 'images/note.svg', 'images/prefs.svg', 'images/refresh.svg', 'images/unlink.svg', 'images/zotero.svg',
 	];
 	const CONFIG_FILE = 'js/config.js'; // 装机时生成（内含配对令牌），不在 ADDON_FILES 里
 	const PUBLISH_FILE = 'publish.xml';
@@ -694,6 +694,16 @@ WPS.Core = (() => {
 		// 诊断/运维面（curl 可驱动；令牌在 pref extensions.zotero.wps-citation.token）：
 		// status 全量状态，install/uninstall 与设置面板按钮同一代码路径
 		'status': async () => ({ status: 200, body: await overview(), raw: false }),
+		// 用系统默认浏览器打开网页（加载项的「帮助」按钮）。只放行 http(s) 绝对地址
+		'openUrl': (data) => {
+			const body = typeof data === 'string' ? parseBody(data) : (data || {});
+			const url = String(body?.url || '');
+			if (!/^https?:\/\//i.test(url)) {
+				return { status: 400, body: { ok: false, error: { code: 'zotero/bad-url', message: '只支持 http(s) 网页地址。' } }, raw: false };
+			}
+			Zotero.launchURL(url);
+			return { status: 200, body: { ok: true }, raw: false };
+		},
 		'install': async (data) => {
 			const force = typeof data === 'string' ? parseBody(data)?.force === true : data?.force === true;
 			return { status: 200, body: await install({ force }), raw: false };

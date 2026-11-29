@@ -1,10 +1,10 @@
 {
   "name": "wps-citation",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "license": "MIT",
   "private": true,
   "type": "module",
-  "description": "Zotero citations in WPS Writer as a standalone Zotero plugin (split out of dsh-in-zotero). Development/build tooling only — the plugin itself has zero runtime dependencies.",
+  "description": "Zotero citations in WPS Writer as a standalone Zotero plugin. Development/build tooling only — the plugin itself has zero runtime dependencies.",
   "scripts": {
     "build": "node scripts/build-xpi.mjs",
     "check": "node scripts/check.mjs",

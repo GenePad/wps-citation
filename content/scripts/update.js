@@ -1,10 +1,10 @@
 // WPS Citation — weekly update checker. Once a week (and ~90s after
 // startup, so it never competes with boot) it asks GitHub for the latest
 // release and, when a newer version exists, downloads the .xpi — public CDN
-// mirrors first, GitHub last (measured 2026-11 on the sibling dsh-in-zotero
-// repo: a release asset came from gh-proxy.com in ~1.9s and ghfast.top in
-// ~2.9s, while github.com direct took ~7.8s and is outright blocked on some
-// networks) — and installs it through Zotero's own addon installer.
+// mirrors first, GitHub last (measured 2026-11: a release asset came from
+// gh-proxy.com in ~1.9s and ghfast.top in ~2.9s, while github.com direct took
+// ~7.8s and is outright blocked on some networks) — and installs it through
+// Zotero's own addon installer.
 // Zotero's native updater keeps watching manifest.json's update_url (the
 // same update.json) in parallel; this module adds the CDN fallback and the
 // settings-pane manual check.

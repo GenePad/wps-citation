@@ -1,6 +1,5 @@
 /* WPS Citation bootstrap — standard Zotero 7+ bootstrapped-plugin shape
- * (modeled on Zotero's official make-it-red sample and on the sibling
- * dsh-in-zotero plugin).
+ * (modeled on Zotero's official make-it-red sample).
  *
  * Registers chrome://wps-citation/content/ and loads the plugin body into a
  * sandboxed sub-script context, then forwards shutdown.
@@ -40,6 +39,7 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
 		'content/scripts/util.js',
 		'content/scripts/wps.js',
 		'content/scripts/update.js',
+		'content/scripts/focus.js',
 		'content/scripts/index.js',
 	];
 	for (const script of scripts) {
@@ -66,6 +66,7 @@ function shutdown({ id, version, resourceURI, rootURI }, reason) {
 
 	for (const script of [
 		'content/scripts/index.js',
+		'content/scripts/focus.js',
 		'content/scripts/update.js',
 		'content/scripts/wps.js',
 		'content/scripts/util.js',

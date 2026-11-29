@@ -9,11 +9,13 @@ Zotero 插件：给 WPS 文字（WPS Writer）装上与 Word 版同款的 Zotero
 ```
 manifest.json             Zotero 10 清单（id wps-citation@local；update_url 指 GenePad/wps-citation
                           的 update.json——Zotero 10 对缺 update_url 的 manifest 直接判 invalid）
-bootstrap.js              注册 chrome://wps-citation/content/，按依赖序 loadSubScript（util → wps → update → index）
+bootstrap.js              注册 chrome://wps-citation/content/，按依赖序 loadSubScript（util → wps → update → focus → index）
 content/scripts/
   util.js                 日志/路径/pref（类型化 getter，ms 纪元存字符串）/toast——先加载，其余模块挂全局 WPS.*
   wps.js                  本体（WPS.Core）：WPS 检测 + jsaddons 安装器/卸载器 + /wps-citation/* 桥端点
   update.js               每周更新检查（WPS.Update）：GitHub Releases API → CDN 镜像下载 → Zotero 原生安装
+  focus.js                Windows 强制前置（WPS.Focus）：包 Zotero.Utilities.Internal.activate，
+                          ctypes AttachThreadInput 绕前台锁——见决策 8
   index.js                插件体：Zotero.WPSCitation.{version,checkUpdate,wpsStatus,wpsFix,wpsUninstall}
                           + 设置面板注册 + 生命周期
 content/prefsPane.xhtml   设置面板片段（裸 XUL，绝不能带 <?xml?> 声明——见坑 5；「WPS 文字引用」+「插件更新」两组）
@@ -42,6 +44,7 @@ update.json               Zotero 原生更新清单（CI 维护；插件的每�
 5. **选项卡刻意不叫「Zotero」**：`%APPDATA%\Microsoft\Word\STARTUP\` 里的 Word 模板（官方 `Zotero.dotm`）会被 WPS 兼容加载成英文「Zotero」选项卡，重名会混淆排查——所以叫「zotero citation in WPS」；功能标签用「参考文献列表」（不用旧称「书目」）。
 6. **幂等安装器 + 启动自动安装**：内容已正确且登记无误时什么都不动（WPS 对内容变化会重新弹「已被修改，是否继续加载」，无谓重写等于每次修复都让用户多点一次确认）。`force:true` 才无条件重写。先写 `<dir>.tmp` 再 `IOUtils.move(tmp, dir, {noOverwrite:true})`（Gecko 140 无 IOUtils.rename）。**启动自动安装**（`ensureInstalled()`，启动约 8s 后跑）：检测到 WPS 且加载项不健康（缺失/被改动/版本过旧——含本插件升级）就自动装好并 toast 一次；healthy / 没装 WPS 时静默。受 pref `autoInstall`（默认 true）把关——**`uninstall()` 必须把它关掉**（否则卸载会在下次启动被装回来），`install()` 把它重新打开（「重新安装/修复」=「撤销卸载」）。首次装插件 → 重启 Zotero → 自动装好，全程零设置操作。
 7. **双更新通道**：① Zotero 原生更新器读 manifest 的 `update_url`（指向本仓库 main 的 `update.json`，CI 在 tag 构建时 append 新版本条目并提交回 main）；② 插件自带的每周检查（`update.js`，pref `autoUpdate` 默认开、`lastUpdateCheck` 记时间戳）走 Releases API，发现新版 toast 后**自动下载安装**，下载依次试 gh-proxy.com / ghfast.top / ghproxy.net CDN 前缀、GitHub 直连兜底（镜像优先——直连在部分网络被墙或最慢，2026-11 实测 gh-proxy 1.9s vs 直连 7.9s）。设置面板「插件更新」提供手动检查 + 下载安装 + 发行说明渲染（markdown 先整体 HTML 转义再打标，杜绝注入）。`lastUpdateCheck` 是 ms 纪元——**必须存字符串 pref**（setIntPref 是 int32，Date.now() 会静默回绕）。
+8. **Windows 强制前置集成对话框（focus.js 包 activate()）**：「文档首选项」「引注对话框」等全是 **Zotero 侧窗口**（`Zotero.Integration.displayDialog` → `Zotero.Utilities.Internal.activate(win)`），而 activate 的 Windows 分支只有 `win.focus()`+任务栏闪烁——前台锁不让后台进程抢前台，用户正点在 WPS 里，对话框就被压在 WPS 后面（时好时坏全看 Windows 是否恰好授权；mac/Linux 分支都有 ctypes 实现，Windows 是 Zotero 自己的缺口）。修法：插件启动时**包一层** `Zotero.Utilities.Internal.activate`（`__wpsForeground` 标记防叠层，shutdown 还原），js-ctypes 补上：`nsIBaseWindow.nativeHandle` 取 HWND → `AttachThreadInput(自己, 前台线程)` 借身份 → `SetForegroundWindow`（被拒再 `BringWindowToTop`；仍被拒则短暂 `HWND_TOPMOST` 盖上去 900ms 后落回）——核心是**只包 Zotero「想让某窗口到前面」的调用点，不改语义**，ctypes 失败静默退化原行为。HWND 归一化（`normalizeHandle`）与线程决策（`raisePlan`）是纯函数，离线可测。
 ## /wps-citation/* 端点（令牌守卫，查询串 `?t=`）
 
 `POST http://127.0.0.1:23119/wps-citation/<op>?t=<pref extensions.zotero.wps-citation.token 的值>`（Zotero 换端口时扫 23119-23131）：
@@ -51,6 +54,7 @@ update.json               Zotero 原生更新清单（CI 维护；插件的每�
 - `respond` — 回传上一条命令的执行结果，领下一条；Document.complete 后事务复位
 - `heartbeat` — 事务期间 5s 一次的心跳（WPS 中途关闭时 Zotero 借此收尾）
 - `status` — 全量状态（healthy/issues/wps/addon/installed/upToDate/registered），curl 可驱动做实机自检
+- `openUrl {url}` — 用系统默认浏览器打开 http(s) 网页（加载项「帮助」按钮 → genepad.cn/wps-citation；scheme 白名单校验）
 - `install {force?}` / `uninstall` — 与设置面板按钮同一代码路径
 
 ## 构建与测试

@@ -88,6 +88,17 @@ function tagsBalance(xml) {
 
 check('index.html references every script that exists', ['config', 'html', 'dialog', 'document', 'protocol', 'ribbon'].every(name => read('content/wps-addon/index.html').includes(`js/${name}.js`)))
 check('ribbon.xml / dialog.html markup is balanced', tagsBalance(read('content/wps-addon/ribbon.xml')) && tagsBalance(read('content/wps-addon/dialog.html').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, '')))
+const ribbonXml = read('content/wps-addon/ribbon.xml')
+const ribbonJs = read('content/wps-addon/js/ribbon.js')
+check('ribbon: 关于 is a small button, 帮助 sits below it in the same group',
+	/<group id="zoteroWpsAboutGroup" label="关于与帮助">\s*<button id="btnAbout"[^>]*label="关于"(?![^>]*size="large")[^>]*\/>\s*<button id="btnHelp" label="帮助"/.test(ribbonXml))
+check('ribbon: every button id maps to an icon, including the gear for 文档首选项 and help for 帮助',
+	[...ribbonXml.matchAll(/<button id="(btn\w+)"/g)].every(([, id]) => new RegExp(`^\\s+${id}: 'images/`, 'm').test(ribbonJs.slice(ribbonJs.indexOf('function GetImage')))))
+check('ribbon: prefs icon is a gear (no sun rays), help icon exists and is referenced',
+	!read('content/wps-addon/images/prefs.svg').includes('M16 4.5v3.2') && fs.existsSync(path.join(ADDON_DIR, 'images/help.svg')) && ribbonJs.includes("btnHelp: 'images/help.svg'"))
+check('ribbon: help opens the official site via the bridge openUrl op',
+	ribbonJs.includes("const HELP_URL = 'https://genepad.cn/wps-citation'") && ribbonJs.includes("ZW.Protocol.openUrl(HELP_URL)")
+	&& read('content/scripts/wps.js').includes("'openUrl'") && /launchURL/.test(read('content/scripts/wps.js')))
 
 // ---------------------------------------------------------------- add-on scripts (WPS side)
 
@@ -363,6 +374,31 @@ check('alert: dialog that never shows → cancelled after OPEN_GRACE_MS', await 
 	tick(150)
 	return stillWaiting && await pending === BTN_CLOSED[0]
 })())
+
+console.log('\n--- dialog foreground (Zotero side) ---')
+const focusCtx = vm.createContext({
+	WPS: { Util: { log() {} } },
+	ctx: { rootURI: 'chrome://wps-citation/content/', VERSION: '0.0.0-test' },
+})
+vm.runInContext(read('content/scripts/focus.js'), focusCtx)
+const Focus = focusCtx.WPS.Focus
+const { normalizeHandle, raisePlan } = Focus._internals
+// nativeHandle（'0x…'）、ctypes 指针 toString、十进制地址串都要归一成同一种比较形态
+check('normalizeHandle: hex / decimal / padding unify to lowercase 0x form',
+	normalizeHandle('0x1A2b') === '0x1a2b' && normalizeHandle('40518') === '0x9e46'
+	&& normalizeHandle(' 0x10 ') === '0x10' && normalizeHandle('0x00000000dead') === '0xdead')
+check('normalizeHandle: junk / zero / oversized / null give empty string',
+	normalizeHandle('zz') === '' && normalizeHandle('0x') === '' && normalizeHandle('0') === ''
+	&& normalizeHandle('0x0') === '' && normalizeHandle('0xFFFFFFFFFFFFFFFF') === '' && normalizeHandle(null) === '')
+check('raisePlan: no target window → skip', raisePlan({ myTid: 5, foreTid: 9, targetHandle: '', foregroundHandle: '' }).skip === 'no-window')
+check('raisePlan: dialog already foreground → skip', raisePlan({ myTid: 5, foreTid: 5, targetHandle: '0xa', foregroundHandle: '0xa' }).skip === 'already-front')
+check('raisePlan: foreground belongs to another process (user is in WPS) → borrow its input thread',
+	raisePlan({ myTid: 5, foreTid: 9, targetHandle: '0xa', foregroundHandle: '' }).attach === true)
+check('raisePlan: foreground is our own thread or none → plain SetForegroundWindow, no attach',
+	raisePlan({ myTid: 5, foreTid: 5, targetHandle: '0xa', foregroundHandle: '' }).attach === false
+	&& raisePlan({ myTid: 5, foreTid: 0, targetHandle: '0xa', foregroundHandle: '' }).attach === false)
+check('raisePlan: ctypes scalars (valueOf objects) coerce like numbers',
+	raisePlan({ myTid: { valueOf: () => 5 }, foreTid: { valueOf: () => 9 }, targetHandle: '0xa', foregroundHandle: '' }).attach === true)
 
 console.log(`\n${total - failed}/${total} checks passed`)
 if (failed) {

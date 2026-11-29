@@ -14,6 +14,7 @@ const groups = [
 		path.join(ROOT, 'content', 'scripts', 'util.js'),
 		path.join(ROOT, 'content', 'scripts', 'wps.js'),
 		path.join(ROOT, 'content', 'scripts', 'update.js'),
+		path.join(ROOT, 'content', 'scripts', 'focus.js'),
 		path.join(ROOT, 'content', 'scripts', 'index.js'),
 		path.join(ROOT, 'content', 'prefsPane.js'),
 	] },

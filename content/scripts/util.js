@@ -1,5 +1,5 @@
 // WPS Citation — shared helpers. Loaded first by bootstrap.js; every other
-// module hangs off the WPS global (same shape as dsh-in-zotero's DSH.*).
+// module hangs off the WPS global.
 
 var WPS = {};
 
@@ -27,8 +27,8 @@ WPS.Util = (() => {
 	 * POSIX absolute paths must NOT be handed to PathUtils.join as bare
 	 * components: the split below strips the leading '/', and join would
 	 * silently return a RELATIVE path ('/home/chief/.zotero/…' became
-	 * 'home/chief/.zotero/…' resolved against the CWD — dsh-in-zotero 0.1.34
-	 * Linux bring-up; macOS has the same bug, Windows never noticed because
+	 * 'home/chief/.zotero/…' resolved against the CWD — seen on Linux bring-up;
+	 * macOS has the same bug, Windows never noticed because
 	 * its absolute paths are single backslash segments that survive the
 	 * split intact). Re-anchor those by hand; Windows/macOS drive or UNC
 	 * leads keep using PathUtils.join. */
@@ -77,7 +77,7 @@ WPS.Util = (() => {
 	// Gecko trap to keep in mind: writing a value EQUAL to the declared
 	// default clears the user value (Gecko dedup) — harmless for a read,
 	// but never implement a "migrate old value" step that only checks
-	// "read something" without consuming the source (dsh-in-zotero pit 23).
+	// "read something" without consuming the source.
 
 	const PREF_ROOT = 'extensions.zotero.wps-citation.';
 

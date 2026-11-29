@@ -24,10 +24,19 @@ const ZW_COMMANDS = {
 	btnUnlink: 'removeCodes',
 };
 
+// 帮助网页（还在搭建中，上线即用；经 Zotero 桥用系统默认浏览器打开）
+const HELP_URL = 'https://genepad.cn/wps-citation';
+
 function OnAction(control) {
 	const id = control && control.Id;
 	if (id === 'btnAbout') {
 		void ZW.Dialog.info(aboutText());
+		return true;
+	}
+	if (id === 'btnHelp') {
+		void ZW.Protocol.openUrl(HELP_URL).catch((e) => {
+			void ZW.Dialog.info('打不开帮助网页：' + String((e && e.message) || e) + '\n\n也可以手动访问：' + HELP_URL);
+		});
 		return true;
 	}
 	const command = ZW_COMMANDS[id];
@@ -37,11 +46,12 @@ function OnAction(control) {
 
 function aboutText() {
 	const config = window.ZOTERO_WPS_CONFIG || {};
-	return 'Zotero 引用（WPS 文字版）· dsh-in-zotero\n\n'
+	return 'Zotero 引用（WPS 文字版）· WPS Citation\n\n'
 		+ '加载项版本 ' + (config.addonVersion || '?') + (config.pluginVersion ? ' · 插件版本 ' + config.pluginVersion : '') + '\n\n'
 		+ '在 WPS 文字里插入/编辑引文、参考文献表，与 Word 版 Zotero 插件读写同一种文档格式，\n'
 		+ '同一份文档可以在 Word 与 WPS 之间接着写。引文样式、条目数据都来自你正在运行的 Zotero。\n\n'
-		+ '遇到问题：在 Zotero 的「设置 → dsh-in-zotero → WPS 文字引用」里点「一键安装 WPS Zotero 引用插件」。';
+		+ '遇到问题：在 Zotero 的「设置 → WPS 文字引用」里点「一键安装 WPS Zotero 引用插件」，\n'
+		+ '或点「帮助」按钮访问 genepad.cn/wps-citation。';
 }
 
 function GetImage(control) {
@@ -55,6 +65,7 @@ function GetImage(control) {
 		btnRefresh: 'images/refresh.svg',
 		btnUnlink: 'images/unlink.svg',
 		btnAbout: 'images/about.svg',
+		btnHelp: 'images/help.svg',
 	};
 	return images[id] || 'images/zotero.svg';
 }

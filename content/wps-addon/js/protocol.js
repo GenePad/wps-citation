@@ -107,6 +107,22 @@ ZW.Protocol = (function () {
 		beatTimer = null;
 	}
 
+	/**
+	 * 让 Zotero 用系统默认浏览器打开一个网页（帮助按钮用）。加载项页面自己开不了
+	 * 系统浏览器，交给 Zotero 桥的 openUrl 端点做。
+	 * @returns {Promise<{ok: boolean}>} 端点应答；失败时 reject（调用方决定怎么提示）
+	 */
+	async function openUrl(url) {
+		const target = String(url || '');
+		if (!/^https?:\/\//i.test(target)) throw new Error('不是 http(s) 网页地址：' + target);
+		if (!base && !(await discover())) throw new Error(MESSAGES.offline);
+		const r = await post('openUrl', { url: target }, 4000);
+		if (r.status !== 200) throw new Error(explain(r, '无法打开网页。'));
+		const body = parse(r.text);
+		if (!body || body.ok !== true) throw new Error('Zotero 未能打开网页。');
+		return body;
+	}
+
 	/** 跑一次引用操作（addEditCitation / refresh / …）。所有失败都以中文提示框收尾。 */
 	async function run(command) {
 		if (busy) {
@@ -154,5 +170,5 @@ ZW.Protocol = (function () {
 		await ZW.Dialog.alert(String((stepError && stepError.message) || stepError), 0, 0);
 	}
 
-	return { run, discover, isBusy: () => busy, _internals: { explain, MESSAGES } };
+	return { run, discover, openUrl, isBusy: () => busy, _internals: { explain, MESSAGES } };
 })();

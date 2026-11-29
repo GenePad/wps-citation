@@ -78,7 +78,6 @@
 
 ## 推广
 
-- **[dsh-in-zotero](https://github.com/Masterchiefm/dsh-in-zotero)** — 将 deepseek-harness 整合到 Zotero 里：支持划词翻译、文献解读整理、综述带引用撰写，以及新插件功能开发的能力。
 - **[GenePad.cn](https://genepad.cn)** — 基因质粒图谱查看和编辑的程序。
 
 ## 许可

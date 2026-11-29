@@ -1,27 +1,27 @@
 <groupbox>
 	<label><html:h2>WPS 文字引用</html:h2></label>
-	<label class="dsh-hint" id="wpsc-status">正在检测 WPS 与加载项状态…</label>
+	<label class="wpsc-hint" id="wpsc-status">正在检测 WPS 与加载项状态…</label>
 	<hbox align="center">
 		<button id="wpsc-fix" label="重新安装 / 修复"/>
 		<button id="wpsc-uninstall" label="卸载" disabled="true"/>
 	</hbox>
-	<label class="dsh-hint" id="wpsc-result" hidden="true" style="white-space: pre-wrap;"/>
+	<label class="wpsc-hint" id="wpsc-result" hidden="true" style="white-space: pre-wrap;"/>
 	<checkbox label="启动 Zotero 时自动检测并安装 / 修复 WPS 加载项"
 		preference="extensions.zotero.wps-citation.autoInstall"/>
-	<label class="dsh-hint">平时无需任何操作：装好本插件后，启动 Zotero 时会自动检测 WPS 并把加载项装好/修好（本分组只是看状态用）。给 WPS 文字装上与 Word 版同款的 Zotero 引用：「zotero citation in WPS」选项卡（添加/编辑引文、添加/编辑参考文献列表、插入笔记、插入批注、文档首选项、刷新、取消链接等），文档格式与 Word 版互通。走 WPS 官方 JS 加载项——个人版可用、不需要 VBA、不联网、不需要管理员权限。安装或升级后需重启 WPS，首次加载时 WPS 会问一次是否信任该加载项，点「确定」即可。「卸载」会同时关闭上面的自动安装（否则下次启动会装回来）；「重新安装 / 修复」会把它重新打开。</label>
+	<label class="wpsc-hint">平时无需任何操作：装好本插件后，启动 Zotero 时会自动检测 WPS 并把加载项装好/修好（本分组只是看状态用）。给 WPS 文字装上与 Word 版同款的 Zotero 引用：「zotero citation in WPS」选项卡（添加/编辑引文、添加/编辑参考文献列表、插入笔记、插入批注、文档首选项、刷新、取消链接等），文档格式与 Word 版互通。走 WPS 官方 JS 加载项——个人版可用、不需要 VBA、不联网、不需要管理员权限。安装或升级后需重启 WPS，首次加载时 WPS 会问一次是否信任该加载项，点「确定」即可。「卸载」会同时关闭上面的自动安装（否则下次启动会装回来）；「重新安装 / 修复」会把它重新打开。</label>
 </groupbox>
 
 <groupbox>
 	<label><html:h2>插件更新</html:h2></label>
 	<checkbox label="每周自动检查更新（发现新版本时自动下载并安装，GitHub 不可达时走 CDN 镜像）"
 		preference="extensions.zotero.wps-citation.autoUpdate"/>
-	<label class="dsh-hint">自动检查每周至多一次、静默进行；无论开关如何，都可在下方手动检查并查看远端发行说明。</label>
+	<label class="wpsc-hint">自动检查每周至多一次、静默进行；无论开关如何，都可在下方手动检查并查看远端发行说明。</label>
 	<hbox align="center">
 		<label id="wpsc-update-versions" flex="1">当前版本 …　·　远端最新 …</label>
 		<button id="wpsc-update-check" label="检查更新"/>
 		<button id="wpsc-update-install" label="下载并安装" disabled="true"/>
 	</hbox>
-	<label class="dsh-hint" id="wpsc-update-status" hidden="true"/>
+	<label class="wpsc-hint" id="wpsc-update-status" hidden="true"/>
 	<vbox id="wpsc-release-box" hidden="true">
 		<html:h3 id="wpsc-release-title" style="margin: 6px 0 2px; font-weight: 600;">远端发行说明</html:h3>
 		<html:div id="wpsc-release-notes" class="wpsc-release-notes"
