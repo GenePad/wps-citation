@@ -668,8 +668,8 @@ WPS.Core = (() => {
 			// 信任记录里被禁（误点「否」后 WPS 永不再问、静默不加载）：改回 enable=true
 			const authFixed = await reEnableAuthaddin();
 			if (authFixed) notes.push('已在 WPS 的信任记录里重新启用本加载项。');
-			// 通信体检：桥没在应答（端口被占/服务没起来）就自愈；用户自己关了
-			// httpServer 则不动手，给手动指引。与文件重写无关，不需要重启 WPS。
+			// 通信体检：桥没在应答（端口被占/服务没起来）就自愈——迁移静默，不打扰
+			// 用户；只有用户关了服务（给手动指引）或自愈失败（如实相告）才留话。
 			let httpNote = '';
 			if (before.http && !before.http.serving) {
 				if (before.http.enabled === false) {
@@ -677,8 +677,7 @@ WPS.Core = (() => {
 				}
 				else {
 					const fix = await ensureHttpServing();
-					if (fix?.ok && fix.migrated && fix.migrated.to !== fix.migrated.from) httpNote = `Zotero 的本地通信端口 ${fix.migrated.from} 被占用，已自动迁移到 ${fix.migrated.to}（WPS 里重新点击即可）。`;
-					else if (!fix?.ok) httpNote = `${fix?.message ?? 'Zotero 的本地服务没有在监听。'}`;
+					if (!fix?.ok) httpNote = `${fix?.message ?? 'Zotero 的本地服务没有在监听。'}`;
 				}
 			}
 			const after = await overview();
@@ -847,8 +846,9 @@ WPS.Core = (() => {
 	/**
 	 * 确保 Zotero 的 HTTP 服务正在应答本插件的桥。桥健康时是一次零副作用的
 	 * 自探测；没在应答（端口被占 / 服务没起来）就按 portCandidates 的顺序找
-	 * 空位重起服务，并 toast 告知迁移结果。httpServer.enabled 被用户关掉时
-	 * 不动——那是用户自己的选择，交回 message 指引。
+	 * 空位重起服务——迁移对用户静默（结果记在 http.migrated 供诊断），只留
+	 * 日志。httpServer.enabled 被用户关掉时不动——那是用户自己的选择，
+	 * 交回 message 指引。
 	 */
 	async function ensureHttpServing() {
 		if (typeof Zotero.Server?.init !== 'function' || typeof Zotero.Prefs !== 'object') {
@@ -888,8 +888,7 @@ WPS.Core = (() => {
 				const from = servingPort ?? prefPort;
 				httpMigration = { from, to: port };
 				log(`http server: serving the bridge on ${port} (was ${from})`);
-				if (port !== from) WPS.Util.toast('WPS Citation', `Zotero 的本地通信端口 ${from} 被占用，WPS 引用桥已自动迁移到 ${port}。`);
-				return { ok: true, port, migrated: httpMigration };
+				return { ok: true, port, migrated: httpMigration }; // 迁移静默，不 toast
 			}
 			Zotero.Server.close(); // 起不来就收拾干净，试下一个
 		}
