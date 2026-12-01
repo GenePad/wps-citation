@@ -517,8 +517,10 @@ WPS.Core = (() => {
 	}
 
 	function configSource() {
-		return '// 由 WPS Citation 插件的安装器（WPS.Core.install）在装机时生成：token 是加载项与 Zotero 桥之间的配对令牌。\n'
-			+ `window.ZOTERO_WPS_CONFIG = ${JSON.stringify({ token: token(), addonVersion: ADDON_VERSION, pluginVersion: String(ctx.VERSION) })};\n`;
+		// port：装机时的实际监听端口，给加载项当发现顺序里的首选提示（跨端口段的
+		// 自定义端口也能先试到；Zotero 后来搬家的话加载项还有整段扫描兜底）。
+		return '// 由 WPS Citation 插件的安装器（WPS.Core.install）在装机时生成：token 是加载项与 Zotero 桥之间的配对令牌，port 是 Zotero 的通信端口。\n'
+			+ `window.ZOTERO_WPS_CONFIG = ${JSON.stringify({ token: token(), port: httpServingPort() ?? httpPrefPort(), addonVersion: ADDON_VERSION, pluginVersion: String(ctx.VERSION) })};\n`;
 	}
 
 	/** 加载项目录应当具有的全部文件 { 相对路径: 文本 }。 */
@@ -549,8 +551,8 @@ WPS.Core = (() => {
 	}
 
 	async function overview() {
-		const [wps, have, want, publishText, stale] = await Promise.all([
-			detectWps(), readTree(addonDir()), wantedFiles(), readText(WPS.Util.joinPath(jsaddonsDir(), PUBLISH_FILE)), staleDirs(),
+		const [wps, have, want, publishText, stale, http] = await Promise.all([
+			detectWps(), readTree(addonDir()), wantedFiles(), readText(WPS.Util.joinPath(jsaddonsDir(), PUBLISH_FILE)), staleDirs(), httpBlock(),
 		]);
 		const entry = findPublishEntry(publishText);
 		const filesOk = sameTree(have, want);
@@ -580,6 +582,8 @@ WPS.Core = (() => {
 			// default（没有 oem.ini，新版个人版的缺省形态）；没检测到 WPS 时为 null
 			jsapi,
 			auth: { disabled: auth.disabled },
+			// HTTP 服务体检块（决策 9）：{ enabled, prefPort, port, serving, migrated }
+			http,
 		};
 	}
 
@@ -661,26 +665,39 @@ WPS.Core = (() => {
 			nextSteps.push(`自动修改 oem.ini 失败（${jsapi.error}）。手动启用：用记事本打开 ${jsapi.path}，`
 				+ '在 [Support] 段加一行 JsApiPlugin = true（没有该段就在文件末尾补一段），保存后重启 WPS。');
 		}
-		// 信任记录里被禁（误点「否」后 WPS 永不再问、静默不加载）：改回 enable=true
-		const authFixed = await reEnableAuthaddin();
-		if (authFixed) notes.push('已在 WPS 的信任记录里重新启用本加载项。');
-		const after = await overview();
-		log(`wps addon installed: ${addonDir()} (healthy=${after.healthy})`);
-		const changed = notes.length > 0 || authFixed > 0;
-		return {
-			...after,
-			ok: after.healthy,
-			changed,
-			restartNeeded: changed,
-			reinstall: before.installed,
-			message: notes.length
-				? `${notes.join('')}重启 WPS 后生效。`
-				: after.healthy
-					? 'WPS 引用加载项状态正常，无需修复。'
-					: `修复未完全生效：${after.issues.join('；')}`,
-			...(nextSteps.length ? { nextSteps } : {}),
-		};
-	}
+			// 信任记录里被禁（误点「否」后 WPS 永不再问、静默不加载）：改回 enable=true
+			const authFixed = await reEnableAuthaddin();
+			if (authFixed) notes.push('已在 WPS 的信任记录里重新启用本加载项。');
+			// 通信体检：桥没在应答（端口被占/服务没起来）就自愈；用户自己关了
+			// httpServer 则不动手，给手动指引。与文件重写无关，不需要重启 WPS。
+			let httpNote = '';
+			if (before.http && !before.http.serving) {
+				if (before.http.enabled === false) {
+					nextSteps.push('Zotero 的本地通信服务未开启：在「设置 → 高级」里勾选「允许此计算机上的其他程序与 Zotero 通信」，重启 Zotero 后 WPS 里的引用才能工作。');
+				}
+				else {
+					const fix = await ensureHttpServing();
+					if (fix?.ok && fix.migrated && fix.migrated.to !== fix.migrated.from) httpNote = `Zotero 的本地通信端口 ${fix.migrated.from} 被占用，已自动迁移到 ${fix.migrated.to}（WPS 里重新点击即可）。`;
+					else if (!fix?.ok) httpNote = `${fix?.message ?? 'Zotero 的本地服务没有在监听。'}`;
+				}
+			}
+			const after = await overview();
+			log(`wps addon installed: ${addonDir()} (healthy=${after.healthy})`);
+			const changed = notes.length > 0 || authFixed > 0;
+			return {
+				...after,
+				ok: after.healthy,
+				changed,
+				restartNeeded: changed,
+				reinstall: before.installed,
+				message: (notes.length
+					? `${notes.join('')}重启 WPS 后生效。`
+					: after.healthy
+						? 'WPS 引用加载项状态正常，无需修复。'
+						: `修复未完全生效：${after.issues.join('；')}`) + httpNote,
+				...(nextSteps.length ? { nextSteps } : {}),
+			};
+		}
 
 	async function uninstall() {
 		// 关掉启动自动安装：不关的话，卸载在下次 Zotero 启动时会被装回来。
@@ -725,6 +742,164 @@ WPS.Core = (() => {
 			}
 		}
 		if (changed) await WPS.Util.writeTextFile(path, JSON.stringify(data, null, 4) + '\n');
+	}
+
+	// ---------------------------------------------------------------- HTTP 服务体检与端口自愈
+	//
+	// 加载项靠扫官方端口段（23119-23131）找到 Zotero，而 Zotero 自己的 HTTP 服务
+	// 默认只监听 23119（Connector 同段）。端口被别的进程占走（WSL mirrored 网络里
+	// Windows 侧的 Zotero、第二个 Zotero 实例、其他软件）时，core 的
+	// Zotero.Server.init() 绑定失败后只记一条日志，用户什么都看不见——WPS 里的
+	// 症状就是「能看到选项卡，点谁都报无法连接」。这里在启动后做一次体检：桥没在
+	// 应答就找个空位把服务搬过去再起（Zotero.Server.init/close 都接受显式端口，
+	// 端点注册表 Zotero.Server.Endpoints 独立于 socket 生命周期，重启不丢）。
+	// 不写 httpServer.port pref：占用是一时的，迁移只管本次会话，23119 空出来后
+	// 重启自然回默认，浏览器 Connector 也始终默认连 23119。
+
+	const PORT_RANGE = [23119, 23131]; // 官方端口段，与加载项 protocol.js 的扫描窗一致
+	let httpMigration = null; // 本次会话的迁移记录 { from, to }（诊断展示用）
+
+	/** Zotero 配置的通信端口（pref extensions.zotero.httpServer.port，默认 23119）。 */
+	function httpPrefPort() {
+		try {
+			return Number(Zotero.Prefs.get('httpServer.port')) || PORT_RANGE[0];
+		}
+		catch (e) {
+			return PORT_RANGE[0];
+		}
+	}
+
+	/** 实际监听端口（Zotero.Server.port；没在监听返回 null）。 */
+	function httpServingPort() {
+		try {
+			return Zotero.Server.port;
+		}
+		catch (e) {
+			return null;
+		}
+	}
+
+	/** 端口能不能绑上（占用探测）：nsIServerSocket 与 Zotero 的 httpd 一样按
+	 * loopback 绑定，init 后立刻关闭，不留任何状态。 */
+	function bindable(port) {
+		try {
+			const socket = Components.classes['@mozilla.org/network/server-socket;1']
+				.createInstance(Components.interfaces.nsIServerSocket);
+			socket.init(port, true, -1);
+			socket.close();
+			return true;
+		}
+		catch (e) {
+			return false;
+		}
+	}
+
+	/** 本进程的桥是否正在 port 上应答（ping + 令牌校验；网络层异常一律 false）。 */
+	async function bridgeAlive(port) {
+		const controller = typeof AbortController === 'function' ? new AbortController() : null;
+		const timer = controller ? setTimeout(() => controller.abort(), 1500) : null;
+		try {
+			const response = await fetch(`http://127.0.0.1:${port}/wps-citation/ping?t=${encodeURIComponent(token())}`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'text/plain' },
+				body: '{}',
+				signal: controller ? controller.signal : undefined,
+			});
+			return response.ok && /"ok"\s*:\s*true/.test(await response.text());
+		}
+		catch (e) {
+			return false;
+		}
+		finally {
+			if (timer) clearTimeout(timer);
+		}
+	}
+
+	/** 端口迁移的尝试顺序：先原端口（占用者可能已离开），再官方端口段升序。纯函数。 */
+	function portCandidates(prefPort, servingPort) {
+		const out = [];
+		const push = (port) => {
+			if (port >= 1 && port <= 65535 && out.indexOf(port) < 0) out.push(port);
+		};
+		push(Number(servingPort) || 0);
+		push(Number(prefPort) || 0);
+		for (let port = PORT_RANGE[0]; port <= PORT_RANGE[1]; port++) push(port);
+		return out;
+	}
+
+	/** 通信体检块（overview 的 http 字段）。 */
+	async function httpBlock() {
+		let enabled = true;
+		try {
+			enabled = Zotero.Prefs.get('httpServer.enabled') !== false;
+		}
+		catch (e) { /* 保持 true */ }
+		const port = httpServingPort();
+		return {
+			enabled,
+			prefPort: httpPrefPort(),
+			port, // 实际监听端口；null = 没在监听
+			serving: port === null ? false : await bridgeAlive(port),
+			migrated: httpMigration,
+		};
+	}
+
+	/**
+	 * 确保 Zotero 的 HTTP 服务正在应答本插件的桥。桥健康时是一次零副作用的
+	 * 自探测；没在应答（端口被占 / 服务没起来）就按 portCandidates 的顺序找
+	 * 空位重起服务，并 toast 告知迁移结果。httpServer.enabled 被用户关掉时
+	 * 不动——那是用户自己的选择，交回 message 指引。
+	 */
+	async function ensureHttpServing() {
+		if (typeof Zotero.Server?.init !== 'function' || typeof Zotero.Prefs !== 'object') {
+			return { ok: true, skipped: 'unsupported' };
+		}
+		// 等 Zotero 自己的启动收尾：core 的 Server.init()（成功或失败）都发生过
+		// 之后再下结论，不把「还没起」误判成「起不来」。
+		try {
+			await Zotero.initializationPromise;
+		}
+		catch (e) { /* 拿不到就按现状体检 */ }
+		const prefPort = httpPrefPort();
+		if (Zotero.Prefs.get('httpServer.enabled') === false) {
+			return {
+				ok: false,
+				code: 'httpServer/disabled',
+				message: 'Zotero 的本地通信服务未开启：在「设置 → 高级」里勾选「允许此计算机上的其他程序与 Zotero 通信」后重启 Zotero。',
+				prefPort,
+			};
+		}
+		const servingPort = httpServingPort();
+		if (servingPort !== null && await bridgeAlive(servingPort)) {
+			return { ok: true, port: servingPort };
+		}
+		log(`http server not serving the bridge (pref=${prefPort}, serving=${servingPort ?? 'none'}); trying to move it`);
+		for (const port of portCandidates(prefPort, servingPort)) {
+			if (port !== servingPort && !bindable(port)) continue; // 被别的进程占着
+			Zotero.Server.close();
+			await Zotero.Promise.delay(200); // 让旧 socket 先释放
+			try {
+				await Zotero.Server.init(port);
+			}
+			catch (e) {
+				log(`http server restart on ${port} failed`, e?.message ?? e);
+			}
+			if (await bridgeAlive(port)) {
+				const from = servingPort ?? prefPort;
+				httpMigration = { from, to: port };
+				log(`http server: serving the bridge on ${port} (was ${from})`);
+				if (port !== from) WPS.Util.toast('WPS Citation', `Zotero 的本地通信端口 ${from} 被占用，WPS 引用桥已自动迁移到 ${port}。`);
+				return { ok: true, port, migrated: httpMigration };
+			}
+			Zotero.Server.close(); // 起不来就收拾干净，试下一个
+		}
+		log('http server: no free port in the official range');
+		return {
+			ok: false,
+			code: 'httpServer/not-listening',
+			message: 'Zotero 的 HTTP 服务没有在监听，官方端口段内也找不到空位。',
+			prefPort,
+		};
 	}
 
 	// ---------------------------------------------------------------- 桥接端点
@@ -978,12 +1153,13 @@ WPS.Core = (() => {
 	return {
 		ADDON_NAME, ADDON_VERSION, ADDON_FILES, COMMANDS,
 		token, detectWps, jsaddonsDir, addonDir,
-		status, install, uninstall, ensureInstalled,
+		status, install, uninstall, ensureInstalled, ensureHttpServing,
 		register, unregister,
-		// 离线测试用：publish.xml 合并 + oem.ini/jsapi + 信任记录的纯函数
+		// 离线测试用：publish.xml 合并 + oem.ini/jsapi + 信任记录 + 端口迁移顺序的纯函数
 		_internals: {
 			rewritePublish, findPublishEntry, addonElement, publishItems, sameTree,
 			entryDisabled, oemIniJsapiState, oemIniEnableJsapi, decodeIni, encodeIni, reEnableAuthEntries,
+			portCandidates,
 		},
 	};
 })();

@@ -130,6 +130,19 @@ check('authaddin: flips only our own enable=false entries back to true', (() => 
 		&& data.wps.b.enable === false && data.et.c.enable === true
 })())
 
+console.log('\n--- http port self-heal (Zotero side) ---')
+const { portCandidates } = Core._internals
+const range23119 = [23119, 23120, 23121, 23122, 23123, 23124, 23125, 23126, 23127, 23128, 23129, 23130, 23131]
+check('portCandidates: server never started → pref port first, then the range ascending',
+  JSON.stringify(portCandidates(23119, null)) === JSON.stringify(range23119))
+check('portCandidates: non-default pref port goes first, range stays ascending without dupes',
+  JSON.stringify(portCandidates(23120, null)) === JSON.stringify([23120, 23119, 23121, 23122, 23123, 23124, 23125, 23126, 23127, 23128, 23129, 23130, 23131]))
+check('portCandidates: the port a broken server claimed is tried before the pref, then the rest',
+  JSON.stringify(portCandidates(23119, 23125)) === JSON.stringify([23125, 23119, 23120, 23121, 23122, 23123, 23124, 23126, 23127, 23128, 23129, 23130, 23131]))
+check('portCandidates: out-of-range custom pref port is kept ahead of the official range',
+  JSON.stringify(portCandidates(23456, null)) === JSON.stringify([23456, ...range23119]))
+check('portCandidates: junk input never yields a candidate', JSON.stringify(portCandidates(null, null)).startsWith('[' + range23119[0]))
+
 console.log('\n--- ADDON_FILES manifest ---')
 const walk = (dir, prefix = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
 	const rel = prefix ? `${prefix}/${entry.name}` : entry.name
@@ -446,6 +459,67 @@ check('alert: dialog that never shows → cancelled after OPEN_GRACE_MS', await 
 	const stillWaiting = !settled
 	tick(150)
 	return stillWaiting && await pending === BTN_CLOSED[0]
+})())
+
+console.log('\n--- port scan & error classification (add-on side) ---')
+const Proto = page.ZW.Protocol
+const { classify, candidateOrigins, portOf, MESSAGES: BRIDGE_MESSAGES } = Proto._internals
+
+check('candidateOrigins: last base first, config hint second, range deduped',
+  JSON.stringify(candidateOrigins('http://127.0.0.1:23120', 23500, [23119, 23120, 23121]))
+    === JSON.stringify(['http://127.0.0.1:23120', 'http://127.0.0.1:23500', 'http://127.0.0.1:23119', 'http://127.0.0.1:23121'])
+  && JSON.stringify(candidateOrigins(null, null, [23119])) === JSON.stringify(['http://127.0.0.1:23119'])
+  && JSON.stringify(candidateOrigins(null, 23119, [23119, 23120])) === JSON.stringify(['http://127.0.0.1:23119', 'http://127.0.0.1:23120']))
+check('portOf reads the port out of an origin', portOf('http://127.0.0.1:23119') === '23119' && portOf('http://127.0.0.1:') === '?' && portOf(null) === '?')
+
+check('classify: all silent → offline, fast refusals are not reported as timeouts',
+  classify([{ origin: 'http://127.0.0.1:23119', status: 0, ms: 3 }, { origin: 'http://127.0.0.1:23120', status: 0, ms: 5 }]).verdict === 'offline'
+  && !classify([{ origin: 'http://127.0.0.1:23119', status: 0, ms: 3 }]).detail.includes('超时'))
+check('classify: silent but slow → offline with the timeout hint for proxies/firewalls',
+  classify([{ origin: 'http://127.0.0.1:23119', status: 0, ms: 1500 }, { origin: 'http://127.0.0.1:23120', status: 0, ms: 4 }]).detail.includes('1 个等待到超时'))
+check('classify: an answered port without our bridge → foreign, with the port in the detail',
+  classify([{ origin: 'http://127.0.0.1:23119', status: 0, ms: 2 }, { origin: 'http://127.0.0.1:23120', status: 404, ms: 8 }]).verdict === 'foreign'
+  && classify([{ origin: 'http://127.0.0.1:23119', status: 0, ms: 2 }, { origin: 'http://127.0.0.1:23120', status: 404, ms: 8 }]).detail.includes('23120'))
+check('classify: 403 outranks 404 — pairing failure is the more specific diagnosis',
+  classify([{ origin: 'http://127.0.0.1:23119', status: 404, ms: 5 }, { origin: 'http://127.0.0.1:23120', status: 403, ms: 5 }]).verdict === 'expired')
+check('classify: defensive — a 200 anywhere is ok', classify([{ origin: 'http://127.0.0.1:23119', status: 200, ms: 5 }]).verdict === 'ok')
+check('bridge messages: every verdict has actionable 中文文案', ['unpaired', 'expired', 'offline', 'foreign']
+  .every(key => typeof BRIDGE_MESSAGES[key] === 'string' && BRIDGE_MESSAGES[key].length > 10))
+
+// discover() 用 stub 的 fetch 驱动：验证 config 端口提示先行、成功即记住、失败给分类
+const fetchCalls = []
+let fetchResponses = []
+page.fetch = (url) => {
+  fetchCalls.push(String(url))
+  const r = fetchResponses.length ? fetchResponses.shift() : { status: 0, text: '' }
+  return Promise.resolve({ ok: r.status === 200, status: r.status, text: () => Promise.resolve(r.text) })
+}
+page.ZOTERO_WPS_CONFIG = { token: 'tk', port: 23500 }
+check('discover: config-hint port is probed first and success sticks', await (async () => {
+  fetchCalls.length = 0; fetchResponses = [{ status: 200, text: '{"ok":true}' }]
+  const found = await Proto.discover()
+  return found.verdict === 'ok'
+    && fetchCalls[0].startsWith('http://127.0.0.1:23500/wps-citation/ping') && fetchCalls[0].includes('t=tk')
+    && fetchCalls.length === 1
+})())
+check('discover: everything refused → offline with the tried count in the detail', await (async () => {
+  fetchCalls.length = 0; fetchResponses = []
+  const found = await Proto.discover()
+  return found.verdict === 'offline' && found.detail.includes('14 个地址') && fetchCalls.length === 14
+})())
+check('discover: a 403 in the range → pairing-failure verdict', await (async () => {
+  fetchCalls.length = 0
+  fetchResponses = Array.from({ length: 14 }, () => ({ status: 0, text: '' }))
+  fetchResponses[5] = { status: 403, text: '{"ok":false}' }
+  const found = await Proto.discover()
+  return found.verdict === 'expired' && found.detail.includes('23123')
+})())
+check('discover: a 404 in the range → foreign verdict naming the port', await (async () => {
+  fetchCalls.length = 0
+  fetchResponses = Array.from({ length: 14 }, () => ({ status: 0, text: '' }))
+  fetchResponses[2] = { status: 404, text: 'No endpoint found' }
+  const found = await Proto.discover()
+  return found.verdict === 'foreign' && found.detail.includes('23120')
 })())
 
 console.log('\n--- dialog foreground (Zotero side) ---')

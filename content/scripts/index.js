@@ -86,6 +86,20 @@ Zotero.WPSCitation = {
 			// PreferencePanes initialization.
 			Zotero.Promise.delay(5000).then(() => ensurePrefsPane()).catch(() => {});
 
+			// HTTP self-heal (WPS.Core.ensureHttpServing): when Zotero's HTTP
+			// server failed to come up — its port taken by another process (WSL
+			// mirrored networking, a second Zotero instance, other software) —
+			// move it to a free port in the official 23119-23131 range so the
+			// add-in's scan always finds us. Silent no-op when serving fine.
+			Zotero.Promise.delay(5000).then(async () => {
+				try {
+					await WPS.Core.ensureHttpServing();
+				}
+				catch (e) {
+					log('http self-heal failed', e?.message ?? e);
+				}
+			}).catch(() => {});
+
 			// Startup auto-install: detect WPS and install/repair the add-in
 			// without any user action (the whole point of the plugin). Silent
 			// no-op when healthy / no WPS / user uninstalled (autoInstall pref);

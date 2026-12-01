@@ -30,11 +30,18 @@
 			try {
 				const s = await Promise.resolve(api().wpsStatus());
 				if (statusEl) {
+					// 通信体检：桥正常时闭嘴（避免刷屏），不在应答才给出针对性指引
+					const http = s?.http;
+					const httpNote = !http || http.serving
+						? ''
+						: http.enabled === false
+							? '另外：Zotero 的本地通信服务未开启——在「设置 → 高级」里勾选「允许此计算机上的其他程序与 Zotero 通信」后重启 Zotero。'
+							: '另外：Zotero 的本地服务没有在应答（端口可能被占用）——点「一键安装」可自动迁移到空闲端口。';
 					statusEl.textContent = !s?.wps
 						? '没有检测到 WPS 文字。安装 WPS（https://www.wps.cn）后再点「一键安装」。'
 						: s.healthy
-							? `状态正常：WPS ${s.wps.version || ''}，加载项 v${s.addon?.version ?? ''}。`
-							: `需要修复：${(s.issues ?? []).join('；')}。`;
+							? `状态正常：WPS ${s.wps.version || ''}，加载项 v${s.addon?.version ?? ''}。${httpNote}`
+							: `需要修复：${(s.issues ?? []).join('；')}。${httpNote}`;
 				}
 				if (uninstallBtn) uninstallBtn.disabled = !s?.installed;
 			}
