@@ -17,6 +17,10 @@
         {
           "version": "1.1.1",
           "update_link": "https://github.com/GenePad/wps-citation/releases/download/v1.1.1/wps-citation-1.1.1.xpi"
+        },
+        {
+          "version": "1.2.0",
+          "update_link": "https://github.com/GenePad/wps-citation/releases/download/v1.2.0/wps-citation-1.2.0.xpi"
         }
       ]
     }
