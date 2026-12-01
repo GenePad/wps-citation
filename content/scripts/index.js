@@ -97,6 +97,9 @@ Zotero.WPSCitation = {
 						if (r.ok) WPS.Util.toast('WPS Citation', `${r.message} 重启 WPS 后生效。`);
 						else log('auto-install not fully healthy', (r.issues ?? []).join('；'));
 					}
+					else if (r && r.ok === false) {
+						log('auto-install left issues unfixed', (r.issues ?? []).join('；'), r.message ?? '');
+					}
 				}
 				catch (e) {
 					log('auto-install failed', e?.message ?? e);

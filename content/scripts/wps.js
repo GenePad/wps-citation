@@ -8,6 +8,12 @@
 //   2. 桥接：加载项页面跑在 WPS 自带的 Chromium 里，Zotero 的 HTTP 服务器会把
 //      「浏览器发出的」请求直接掐断且不回 CORS 头，所以加载项只与本插件的
 //      /wps-citation/* 端点说话，由这里中转给 Zotero 的集成端点。
+//   3. 通道保障：WPS 的 JS 加载项通道（jsapi）本身也可能被关——企业/定制包在
+//      安装目录 office6/cfgs/oem.ini 里写了 JsApiPlugin=false，或者用户对「是否
+//      信任」弹窗误点「否」（authaddin.json 里 enable=false，WPS 从此静默禁用、
+//      不再询问）。安装/修复时一并打开。新版个人版没有这些配置、通道默认开
+//      （实测 12.1 个人版的 oem.ini 根本没有 [Support] 段）；该通道在个人版
+//      免费可用，不需要会员或专业版。
 //
 // 部署形态（实测 WPS 12.1 个人版，与官方 wpsjs build --exe 自解压包的写法一致）：
 //   Windows: %APPDATA%\Kingsoft\wps\jsaddons\zotero-in-wps_<版本>\{index.html,ribbon.xml,js\…}
@@ -181,6 +187,215 @@ WPS.Core = (() => {
 		return null;
 	}
 
+	// ---------------------------------------------------------------- jsapi 开关与信任记录
+	//
+	// WPS 的 JS 加载项通道有个总开关：安装目录 office6/cfgs/oem.ini 里 [Support]
+	// 段的 JsApiPlugin。新版个人版缺省开启（实测 12.1 个人版的 oem.ini 没有
+	// [Support] 段），企业/定制包常默认关闭——官方文档的启用办法就是在这个文件
+	// 里补 JsApiPlugin = true。只有「明确写了 false」才在启动自动修复时动手；
+	// 「有文件但没配置」算未确认，手动修复才补显式 true——不动没坏的配置。
+	// 另一道闸是信任记录（jsaddons\authaddin.json）：对「是否信任」弹窗点过
+	// 「否」的加载项被标成 enable=false，WPS 从此静默禁用、永不再询问——把它
+	// 改回 true 即恢复（论坛与实机的共同结论）。
+
+	function oemIniPath(wps) {
+		return WPS.Util.joinPath(wps.dir, 'office6', 'cfgs', 'oem.ini');
+	}
+
+	/** 解码 ini 字节：先按 UTF-8 严格解码，失败退回 latin1——latin1 的解码/
+	 * 编码是恒等变换，回写时非 ASCII 字节（GBK 注释等）原样保留；我们写入的
+	 * 键名键值都是纯 ASCII，与 GBK/ANSI 也兼容。 */
+	function decodeIni(bytes) {
+		try {
+			return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), latin1: false };
+		}
+		catch (e) {
+			let text = '';
+			for (const b of bytes) text += String.fromCharCode(b);
+			return { text, latin1: true };
+		}
+	}
+
+	/** decodeIni 的逆：按解码时的形态编码回字节。 */
+	function encodeIni(text, latin1) {
+		if (!latin1) return new TextEncoder().encode(text);
+		const bytes = new Uint8Array(text.length);
+		for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i) & 0xff;
+		return bytes;
+	}
+
+	/** oem.ini 文本里 [Support] JsApiPlugin 的只读判定。返回
+	 * { section, raw, state }；state：'enabled'（true/1）| 'disabled'（写了别的值，
+	 * 含空值——宁可错杀去补一个显式 true，也不放过被关掉的通道）| 'absent'
+	 * （没有 [Support] 段或段里没有这个键）。注释行（; 或 #）不算配置。 */
+	function oemIniJsapiState(text) {
+		const lines = String(text ?? '').split(/\r?\n/);
+		let start = -1;
+		for (let i = 0; i < lines.length; i++) {
+			const line = lines[i].trim();
+			if (line === '' || /^[;#]/.test(line)) continue;
+			if (/^\[support\]$/i.test(line)) { start = i + 1; break; }
+		}
+		if (start < 0) return { section: false, raw: null, state: 'absent' };
+		for (let i = start; i < lines.length; i++) {
+			const line = lines[i].trim();
+			if (line.startsWith('[')) break; // 下一段开始
+			if (line === '' || /^[;#]/.test(line)) continue;
+			const match = /^jsapiplugin\s*=\s*(.*)$/i.exec(line);
+			if (match) {
+				const raw = match[1].trim().replace(/^["']|["']$/g, '').toLowerCase();
+				return { section: true, raw, state: raw === 'true' || raw === '1' ? 'enabled' : 'disabled' };
+			}
+		}
+		return { section: true, raw: null, state: 'absent' };
+	}
+
+	/** 把 oem.ini 文本改成 [Support] JsApiPlugin = true（官方启用的写法）。其余
+	 * 内容原样保留（注释、空行、行尾风格）；键已存在就改值、在段内其他键之后
+	 * 插入；没有段就在文件尾追加一段。返回 { text, changed }。 */
+	function oemIniEnableJsapi(text) {
+		const eol = /\r\n/.test(text) ? '\r\n' : '\n';
+		const lines = String(text ?? '').split(/\r?\n/);
+		let sec = -1;
+		for (let i = 0; i < lines.length; i++) {
+			const line = lines[i].trim();
+			if (line === '' || /^[;#]/.test(line)) continue;
+			if (/^\[support\]$/i.test(line)) { sec = i; break; }
+		}
+		if (sec >= 0) {
+			for (let i = sec + 1; i < lines.length; i++) {
+				const line = lines[i].trim();
+				if (line.startsWith('[')) break;
+				if (line === '' || /^[;#]/.test(line)) continue;
+				const match = /^(\s*jsapiplugin\s*=\s*)(.*)$/i.exec(lines[i]);
+				if (match) {
+					const value = match[2].trim().replace(/^["']|["']$/g, '').toLowerCase();
+					if (value === 'true' || value === '1') return { text, changed: false };
+					lines[i] = `${match[1]}true`;
+					return { text: lines.join(eol), changed: true };
+				}
+			}
+			// 段里没有键：插在该段最后一个非空行之后（段尾的空行留给下一段）
+			let end = sec + 1;
+			for (let i = sec + 1; i < lines.length; i++) {
+				const line = lines[i].trim();
+				if (line.startsWith('[')) break;
+				if (line !== '') end = i + 1;
+			}
+			lines.splice(end, 0, 'JsApiPlugin = true');
+			return { text: lines.join(eol), changed: true };
+		}
+		while (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
+		const base = lines.join(eol);
+		return { text: `${base ? base + eol : ''}[Support]${eol}JsApiPlugin = true${eol}`, changed: true };
+	}
+
+	async function readOemIni(wps) {
+		const path = oemIniPath(wps);
+		if (!(await WPS.Util.pathExists(path))) return null;
+		try {
+			return { path, ...decodeIni(await IOUtils.read(path)) };
+		}
+		catch (e) {
+			return null;
+		}
+	}
+
+	/** oem.ini 开关的只读体检。state：'enabled' | 'disabled' | 'absent'（有
+	 * oem.ini 但没配置）| 'default'（连 oem.ini 都没有——新版个人版的缺省形态）。 */
+	async function jsapiStatus(wps) {
+		const ini = await readOemIni(wps);
+		return { path: oemIniPath(wps), state: ini ? oemIniJsapiState(ini.text).state : 'default' };
+	}
+
+	/**
+	 * 打开 WPS 的 JS 加载项通道：把安装目录 oem.ini 的 [Support] JsApiPlugin 写成
+	 * true。onlyDisabled（启动自动路径）只在明确写了 false 时动文件；手动修复对
+	 * 「有文件但没配置」也补上显式 true。写失败（企业版装在 Program Files 需要
+	 * 管理员权限）不抛——把错误带回去交给 message/nextSteps。
+	 */
+	async function enableJsapi(wps, { onlyDisabled = false } = {}) {
+		const path = oemIniPath(wps);
+		const ini = await readOemIni(wps);
+		if (!ini) return { attempted: false, changed: false, state: 'default', path };
+		const state = oemIniJsapiState(ini.text);
+		if (state.state === 'enabled') return { attempted: false, changed: false, state: 'enabled', path: ini.path };
+		if (onlyDisabled && state.state !== 'disabled') return { attempted: false, changed: false, state: state.state, path: ini.path };
+		const { text } = oemIniEnableJsapi(ini.text);
+		try {
+			await IOUtils.write(ini.path, encodeIni(text, ini.latin1));
+			log(`jsapi enabled in ${ini.path}`);
+			return { attempted: true, changed: true, state: 'enabled', path: ini.path };
+		}
+		catch (e) {
+			log('jsapi enable failed', e?.message ?? e);
+			return { attempted: true, changed: false, state: state.state, path: ini.path, error: String(e?.message ?? e) };
+		}
+	}
+
+	/** 遍历信任记录里本加载项的条目（authaddin.json 结构：{ "wps": { <id>:
+	 * { name, enable, … }, namelist } }，值可能加密——只挑解析得出的对象）。 */
+	function* authEntries(data, name = ADDON_NAME) {
+		for (const section of Object.values(data ?? {})) {
+			if (!section || typeof section !== 'object') continue;
+			for (const value of Object.values(section)) {
+				if (value && typeof value === 'object' && value.name === name) yield value;
+			}
+		}
+	}
+
+	async function readAuthaddin() {
+		const path = WPS.Util.joinPath(jsaddonsDir(), AUTH_FILE);
+		const text = await readText(path);
+		if (!text) return { path, disabled: false };
+		try {
+			const data = JSON.parse(text);
+			return { path, disabled: [...authEntries(data)].some((entry) => entry.enable === false) };
+		}
+		catch (e) {
+			return { path, disabled: false }; // 内容加密/半截：交不出结论，也不瞎猜
+		}
+	}
+
+	/** 信任记录里 enable=false 的本加载项条目改回 true（就地修改）。返回条数。 */
+	function reEnableAuthEntries(data, name = ADDON_NAME) {
+		let changed = 0;
+		for (const entry of authEntries(data, name)) {
+			if (entry.enable === false) {
+				entry.enable = true;
+				changed += 1;
+			}
+		}
+		return changed;
+	}
+
+	async function reEnableAuthaddin() {
+		const path = WPS.Util.joinPath(jsaddonsDir(), AUTH_FILE);
+		const text = await readText(path);
+		if (!text) return 0;
+		try {
+			const data = JSON.parse(text);
+			const fixed = reEnableAuthEntries(data);
+			if (fixed) {
+				await WPS.Util.writeTextFile(path, JSON.stringify(data, null, 4) + '\n');
+				log(`authaddin.json: re-enabled ${ADDON_NAME} (${fixed} entries)`);
+			}
+			return fixed;
+		}
+		catch (e) {
+			log('authaddin.json re-enable failed', e?.message ?? e);
+			return 0;
+		}
+	}
+
+	/** publish.xml 条目的 enable 属性是不是「禁用」形态（false/0/disable/
+	 * disabled）。我们的写法是 enable_dev（开发模式，实测可加载）；用户在 WPS
+	 * 的加载项管理器里禁用后可能被改成这些值——那就要重写登记。 */
+	function entryDisabled(item) {
+		const value = (itemAttribute(item, 'enable') ?? '').trim().toLowerCase();
+		return value === 'false' || value === '0' || value === 'disable' || value === 'disabled';
+	}
+
 	// ---------------------------------------------------------------- 文件工具
 
 	async function fetchText(url) {
@@ -339,13 +554,16 @@ WPS.Core = (() => {
 		]);
 		const entry = findPublishEntry(publishText);
 		const filesOk = sameTree(have, want);
-		const registered = !!entry && entry.url === addonDirName() && entry.version === ADDON_VERSION;
+		const registered = !!entry && entry.url === addonDirName() && entry.version === ADDON_VERSION && !entryDisabled(entry.raw);
+		const [jsapi, auth] = await Promise.all([wps ? jsapiStatus(wps) : Promise.resolve(null), readAuthaddin()]);
 		const issues = [];
 		if (!wps) issues.push('没有检测到 WPS 文字');
 		else {
 			if (!have) issues.push('WPS 引用加载项尚未安装');
 			else if (!filesOk) issues.push('WPS 引用加载项的文件缺失、被改动或版本过旧');
 			if (!registered) issues.push('WPS 的加载项登记（publish.xml）缺失或失效');
+			if (jsapi.state === 'disabled') issues.push('WPS 的 JS 加载项通道被关闭（oem.ini 里 JsApiPlugin=false）');
+			if (auth.disabled) issues.push('加载项被 WPS 标记为不启用（可能曾对「是否信任」点了「否」）');
 		}
 		if (stale.length) issues.push('残留着旧版本的加载项目录');
 		return {
@@ -357,6 +575,11 @@ WPS.Core = (() => {
 			installed: !!have,
 			upToDate: filesOk,
 			registered,
+			stale: stale.length,
+			// jsapi.state：enabled / disabled（要修）/ absent（有 oem.ini 没配置）/
+			// default（没有 oem.ini，新版个人版的缺省形态）；没检测到 WPS 时为 null
+			jsapi,
+			auth: { disabled: auth.disabled },
 		};
 	}
 
@@ -367,7 +590,8 @@ WPS.Core = (() => {
 	/**
 	 * 启动自动安装：检测到 WPS 且加载项缺失/被改动/版本过旧时自动装好——
 	 * 用户装完本插件重启 Zotero 即完成整个安装，无需进设置。幂等（healthy 时
-	 * 什么都不动），WPS 没装时静默跳过。
+	 * 什么都不动），WPS 没装时静默跳过。auto 路径下 jsapi 开关只在被明确关闭
+	 * （oem.ini 写了 false）时才打开，不碰「没配置」的安装。
 	 *
 	 * 受 autoInstall pref 把关：uninstall() 把它关掉（否则卸载会在下次启动被
 	 * 装回来），install() 把它重新打开——「一键安装」就是「重新安装」。
@@ -377,15 +601,17 @@ WPS.Core = (() => {
 		const before = await overview();
 		if (!before.wps) return { ok: true, skipped: 'no-wps' };
 		if (before.healthy) return { ok: true, skipped: 'healthy' };
-		return install({});
+		return install({ auto: true });
 	}
 
 	/**
-	 * 安装 / 修复。文件内容已经正确且登记无误时什么都不动（WPS 对内容变化会重新
-	 * 弹「是否继续加载」，无谓的重写等于每次修复都让用户多点一次）。
-	 * @param {{force?: boolean}} [options] force 为 true 时无条件重写
+	 * 安装 / 修复。文件内容已经正确且登记无误时不动任何文件（WPS 对内容变化会
+	 * 重新弹「是否继续加载」，无谓的重写等于每次修复都让用户多点一次）——
+	 * jsapi 开关 / 信任记录的问题单独修，不触发文件重写。
+	 * @param {{force?: boolean, auto?: boolean}} [options] force 无条件重写文件；
+	 *   auto 为启动自动路径：jsapi 只在明确 false 时才写 oem.ini
 	 */
-	async function install({ force = false } = {}) {
+	async function install({ force = false, auto = false } = {}) {
 		// 手动安装/修复重新开启启动自动安装（uninstall 关掉它）——「一键安装」即「重新安装」
 		WPS.Util.prefSet('autoInstall', true);
 		const before = await overview();
@@ -406,31 +632,53 @@ WPS.Core = (() => {
 		if (!force && before.healthy) {
 			return { ...before, changed: false, restartNeeded: false, message: 'WPS 引用加载项状态正常，无需修复。' };
 		}
-		const dir = addonDir();
-		const tmp = `${dir}.tmp`;
-		const want = await wantedFiles();
-		// 先写临时目录再换名：写一半的目录不会被 WPS 加载
-		await removeDir(tmp);
-		for (const [rel, text] of Object.entries(want)) {
-			await WPS.Util.writeTextFile(WPS.Util.joinPath(tmp, ...rel.split('/')), text);
+		const notes = [];
+		const nextSteps = [];
+		// 文件与登记只在确实不对时才重写——jsapi/信任记录的问题不值得让 WPS
+		// 重新弹「已被修改，是否继续加载」
+		if (force || !before.upToDate || !before.registered || before.stale > 0) {
+			const dir = addonDir();
+			const tmp = `${dir}.tmp`;
+			const want = await wantedFiles();
+			// 先写临时目录再换名：写一半的目录不会被 WPS 加载
+			await removeDir(tmp);
+			for (const [rel, text] of Object.entries(want)) {
+				await WPS.Util.writeTextFile(WPS.Util.joinPath(tmp, ...rel.split('/')), text);
+			}
+			await removeDir(dir);
+			// Gecko 140 的 IOUtils 没有 rename；move 到一个尚不存在的路径就是改名。
+			// noOverwrite：目录没删干净时宁可报错，也不悄悄盖上去。
+			IOUtils.move(tmp, dir, { noOverwrite: true });
+			for (const stale of await staleDirs()) await removeDir(stale);
+			const publishPath = WPS.Util.joinPath(jsaddonsDir(), PUBLISH_FILE);
+			await WPS.Util.writeTextFile(publishPath, rewritePublish(await readText(publishPath), addonElement()));
+			notes.push(before.installed ? '已修复 WPS 引用加载项。' : '已为 WPS 文字安装 Zotero 引用加载项。');
 		}
-		await removeDir(dir);
-		// Gecko 140 的 IOUtils 没有 rename；move 到一个尚不存在的路径就是改名。
-		// noOverwrite：目录没删干净时宁可报错，也不悄悄盖上去。
-		IOUtils.move(tmp, dir, { noOverwrite: true });
-		for (const stale of await staleDirs()) await removeDir(stale);
-		const publishPath = WPS.Util.joinPath(jsaddonsDir(), PUBLISH_FILE);
-		await WPS.Util.writeTextFile(publishPath, rewritePublish(await readText(publishPath), addonElement()));
+		// JS 加载项通道被关（oem.ini）：enableJsapi 自己按 onlyDisabled 取舍
+		const jsapi = before.jsapi ? await enableJsapi(before.wps, { onlyDisabled: auto }) : null;
+		if (jsapi?.changed) notes.push('已打开 WPS 的 JS 加载项通道（oem.ini）。');
+		if (jsapi?.error) {
+			nextSteps.push(`自动修改 oem.ini 失败（${jsapi.error}）。手动启用：用记事本打开 ${jsapi.path}，`
+				+ '在 [Support] 段加一行 JsApiPlugin = true（没有该段就在文件末尾补一段），保存后重启 WPS。');
+		}
+		// 信任记录里被禁（误点「否」后 WPS 永不再问、静默不加载）：改回 enable=true
+		const authFixed = await reEnableAuthaddin();
+		if (authFixed) notes.push('已在 WPS 的信任记录里重新启用本加载项。');
 		const after = await overview();
-		log(`wps addon installed: ${dir} (healthy=${after.healthy})`);
+		log(`wps addon installed: ${addonDir()} (healthy=${after.healthy})`);
+		const changed = notes.length > 0 || authFixed > 0;
 		return {
 			...after,
 			ok: after.healthy,
-			changed: true,
+			changed,
+			restartNeeded: changed,
 			reinstall: before.installed,
-			message: after.healthy
-				? (before.installed ? '已修复 WPS 引用加载项。' : '已为 WPS 文字安装 Zotero 引用加载项。')
-				: `修复未完全生效：${after.issues.join('；')}`,
+			message: notes.length
+				? `${notes.join('')}重启 WPS 后生效。`
+				: after.healthy
+					? 'WPS 引用加载项状态正常，无需修复。'
+					: `修复未完全生效：${after.issues.join('；')}`,
+			...(nextSteps.length ? { nextSteps } : {}),
 		};
 	}
 
@@ -732,6 +980,10 @@ WPS.Core = (() => {
 		token, detectWps, jsaddonsDir, addonDir,
 		status, install, uninstall, ensureInstalled,
 		register, unregister,
-		_internals: { rewritePublish, findPublishEntry, addonElement, publishItems, sameTree }, // 离线测试用
+		// 离线测试用：publish.xml 合并 + oem.ini/jsapi + 信任记录的纯函数
+		_internals: {
+			rewritePublish, findPublishEntry, addonElement, publishItems, sameTree,
+			entryDisabled, oemIniJsapiState, oemIniEnableJsapi, decodeIni, encodeIni, reEnableAuthEntries,
+		},
 	};
 })();

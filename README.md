@@ -76,6 +76,10 @@
 
    ![改成 APA 格式后的引文和参考文献列表](docs/screenshots/15-style-updated.png)
 
+## 常见问题
+
+**重启 WPS 后没有「zotero citation in WPS」选项卡？** 先到 Zotero 设置 → 「WPS 文字引用」点「重新安装 / 修复」，再完全退出并重开 WPS。修复会顺带处理两种 WPS 侧的禁用：① 安装目录 `office6\cfgs\oem.ini` 里写了 `JsApiPlugin=false`（部分企业/定制包默认关）——自动改回 `true`，目录需要管理员权限写不动时会给出手动步骤；② 曾对「是否信任」弹窗点了「否」导致加载项被静默禁用（WPS 从此不再询问）——把信任记录改回启用。本插件走 WPS 官方 JS 加载项通道，个人版免费可用——不需要 WPS 会员，也不需要专业版（需要专业版或会员的是 VBA 宏，与这里无关）。
+
 ## 推广
 
 - **[GenePad.cn](https://genepad.cn)** — 基因质粒图谱查看和编辑的程序。

@@ -35,6 +35,7 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 const zoteroCtx = vm.createContext({
 	WPS: { Util: { log() {} } },
 	ctx: { rootURI: 'chrome://wps-citation/content/', VERSION: '0.0.0-test' },
+	TextDecoder, TextEncoder, // Zotero 的 chrome 沙箱也有这两个全局（decodeIni 依赖）
 })
 vm.runInContext(read('content/scripts/wps.js'), zoteroCtx)
 const Core = zoteroCtx.WPS.Core
@@ -63,6 +64,71 @@ const entry = findPublishEntry(merged)
 check('findPublishEntry reads url/version', entry?.url === 'zotero-in-wps_1.0.0' && entry?.version === '1.0.0', JSON.stringify(entry))
 check('findPublishEntry → null when absent', findPublishEntry(`<jsplugins>${OTHER}</jsplugins>`) === null)
 check('addonElement matches the official offline shape', /^<jsplugin name="zotero-in-wps" type="wps" url="zotero-in-wps_1\.0\.0" version="1\.0\.0" enable="enable_dev" install="null" customDomain=""\/>$/.test(OURS), OURS)
+
+console.log('\n--- jsapi switch (oem.ini) & trust record ---')
+const { entryDisabled, oemIniJsapiState, oemIniEnableJsapi, decodeIni, encodeIni, reEnableAuthEntries } = Core._internals
+
+check('publish entry enable attr: only false/0/disable/disabled count as disabled',
+	entryDisabled('<jsplugin name="zotero-in-wps" enable="false"/>')
+	&& entryDisabled('<jsplugin name="zotero-in-wps" enable=" 0 "/>')
+	&& entryDisabled('<jsplugin name="zotero-in-wps" enable="DISABLED"/>')
+	&& !entryDisabled(OURS) && !entryDisabled('<jsplugin name="zotero-in-wps" enable="true"/>')
+	&& !entryDisabled('<jsplugin name="zotero-in-wps"/>'), 'enable_dev / true / missing must stay enabled')
+
+check('state: no file / no [Support] / commented or foreign keys → absent',
+	oemIniJsapiState('').state === 'absent'
+	&& oemIniJsapiState('[setup]\r\nk=1\r\n').state === 'absent'
+	&& oemIniJsapiState('[Support]\r\n; JsApiPlugin = false\r\n').state === 'absent'
+	&& oemIniJsapiState('[Other]\r\nJsApiPlugin = false\r\n').state === 'absent')
+check('state: value tolerance — case, spaces, quotes; only true/1 enabled',
+	oemIniJsapiState('[Support]\r\nJsApiPlugin = FALSE\r\n').state === 'disabled'
+	&& oemIniJsapiState('[support]\r\n  jsapiplugin="1"\r\n').state === 'enabled'
+	&& oemIniJsapiState('[Support]\r\nJsApiPlugin = True\r\n').state === 'enabled'
+	&& oemIniJsapiState('[Support]\r\nJsApiPlugin =\r\n').state === 'disabled'
+	&& oemIniJsapiState('[Support]\r\nJsApiPlugin = 0 \r\n').state === 'disabled')
+
+const CRLF_FILE = '; setup comment\r\n[setup]\r\nk=v\r\n\r\n[Support]\r\nJsApiPlugin = false\r\n[other]\r\nx=1\r\n'
+const flipped = oemIniEnableJsapi(CRLF_FILE)
+check('enable: explicit false flips in place, everything else untouched, idempotent',
+	flipped.changed === true
+	&& flipped.text === '; setup comment\r\n[setup]\r\nk=v\r\n\r\n[Support]\r\nJsApiPlugin = true\r\n[other]\r\nx=1\r\n'
+	&& oemIniEnableJsapi(flipped.text).changed === false, JSON.stringify(flipped.text))
+check('enable: key missing → inserted at the end of the [Support] section, before trailing blanks',
+	oemIniEnableJsapi('[Support]\r\nFirst = 1\r\nJsApiShowWebDebugger = true\r\n\r\n[Server]\r\nu=http://x\r\n').text
+		=== '[Support]\r\nFirst = 1\r\nJsApiShowWebDebugger = true\r\nJsApiPlugin = true\r\n\r\n[Server]\r\nu=http://x\r\n')
+check('enable: no [Support] → appended section keeps the file’s own EOL style and trailing newline',
+	oemIniEnableJsapi('[setup]\r\nk=v\r\n').text === '[setup]\r\nk=v\r\n[Support]\r\nJsApiPlugin = true\r\n'
+	&& oemIniEnableJsapi('[setup]\nk=v').text === '[setup]\nk=v\n[Support]\nJsApiPlugin = true\n')
+check('enable: empty file → a minimal [Support] section',
+	oemIniEnableJsapi('').text === '[Support]\nJsApiPlugin = true\n')
+
+check('ini bytes: UTF-8 round trip is lossless; latin1 fallback keeps non-UTF-8 bytes exact',
+	(() => {
+		const utf = new TextEncoder().encode('a=1\r\n[Support]\r\nJsApiPlugin=false')
+		const d = decodeIni(utf)
+		return d.latin1 === false && [...encodeIni(d.text, d.latin1)].every((b, i) => b === utf[i])
+	})() && (() => {
+		// '; <两个 GBK 字节>\r\n[S]\r\n' — UTF-8 严格解码必须失败，退 latin1
+		const gbk = new Uint8Array([0x3b, 0x20, 0xc4, 0xe3, 0x0d, 0x0a, 0x5b, 0x53, 0x5d, 0x0d, 0x0a])
+		const d = decodeIni(gbk)
+		const out = encodeIni(oemIniEnableJsapi(d.text).text, d.latin1)
+		return d.latin1 === true && out[0] === 0x3b && out[2] === 0xc4 && out[3] === 0xe3
+			&& [...gbk].every((b, i) => out[i] === b) // 追加段之前，原字节一个不动
+	})())
+
+check('authaddin: flips only our own enable=false entries back to true', (() => {
+	const data = {
+		wps: {
+			a: { name: 'zotero-in-wps', enable: false, isload: false },
+			b: { name: 'other', enable: false },
+			namelist: 'ab',
+		},
+		et: { c: { name: 'zotero-in-wps', enable: true } },
+	}
+	const n = reEnableAuthEntries(data)
+	return n === 1 && data.wps.a.enable === true && data.wps.a.isload === false
+		&& data.wps.b.enable === false && data.et.c.enable === true
+})())
 
 console.log('\n--- ADDON_FILES manifest ---')
 const walk = (dir, prefix = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

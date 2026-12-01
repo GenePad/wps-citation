@@ -12,7 +12,8 @@ manifest.json             Zotero 10 清单（id wps-citation@local；update_url 
 bootstrap.js              注册 chrome://wps-citation/content/，按依赖序 loadSubScript（util → wps → update → focus → index）
 content/scripts/
   util.js                 日志/路径/pref（类型化 getter，ms 纪元存字符串）/toast——先加载，其余模块挂全局 WPS.*
-  wps.js                  本体（WPS.Core）：WPS 检测 + jsaddons 安装器/卸载器 + /wps-citation/* 桥端点
+  wps.js                  本体（WPS.Core）：WPS 检测 + jsaddons 安装器/卸载器 + jsapi 通道（oem.ini）
+                          与信任记录（authaddin.json）修复（见坑 11）+ /wps-citation/* 桥端点
   update.js               每周更新检查（WPS.Update）：GitHub Releases API → CDN 镜像下载 → Zotero 原生安装
   focus.js                Windows 强制前置（WPS.Focus）：包 Zotero.Utilities.Internal.activate，
                           ctypes AttachThreadInput 绕前台锁——见决策 8
@@ -27,7 +28,8 @@ prefs.js                  pref 默认值（autoUpdate/lastUpdateCheck；token �
 scripts/
   build-xpi.mjs           打包 + 校验 ADDON_FILES 与 wps-addon/ 目录一致（防漂移）
   check.mjs               全部 JS 语法检查（chrome 脚本 / ESM 两种目标）
-tests/wps.test.mjs        离线全套：publish.xml 正则合并、ADDON_FILES 清单、HTML→spans、域代码形态、对话框排队
+tests/wps.test.mjs        离线全套：publish.xml 正则合并、ADDON_FILES 清单、oem.ini/jsapi 开关变换、
+                          信任记录翻转、HTML→spans、域代码形态、对话框排队
 .github/workflows/
   release.yml             tag vX.Y.Z → check → build → Release（wps-citation-<版本>.xpi）→ append update.json → 提交回 main
 update.json               Zotero 原生更新清单（CI 维护；插件的每周检查读同一批 Release）
@@ -42,7 +44,7 @@ update.json               Zotero 原生更新清单（CI 维护；插件的每�
 3. **桥端自己做事务槽位管理者**：Zotero 服务端从不复位 `HTTPIntegrationClient.inProgress`，远程客户端第二条命令起永远拿 503——所以 `tx` 事务状态记在 wps.js 里，Document.complete 后主动 `finish()` 复位，靠加载项 5s 心跳识别「WPS 中途被关掉」的僵尸事务（`abandon()`），并重置 `sendCommandPromise` 命令链（见坑 2）。
 4. **加载项发现 Zotero 的方式**：桥基址先试上次用过的端口，再扫 Zotero 官方端口段 23119–23131（Connector 与本插件同段；`httpServer.enabled` 关闭时什么都扫不到，端点根本不存在）。令牌校验失败回 403 + 中文修复指引；协议层把 403 归类为「配对失效」、连不上归类为「无法连接 Zotero」。
 5. **选项卡刻意不叫「Zotero」**：`%APPDATA%\Microsoft\Word\STARTUP\` 里的 Word 模板（官方 `Zotero.dotm`）会被 WPS 兼容加载成英文「Zotero」选项卡，重名会混淆排查——所以叫「zotero citation in WPS」；功能标签用「参考文献列表」（不用旧称「书目」）。
-6. **幂等安装器 + 启动自动安装**：内容已正确且登记无误时什么都不动（WPS 对内容变化会重新弹「已被修改，是否继续加载」，无谓重写等于每次修复都让用户多点一次确认）。`force:true` 才无条件重写。先写 `<dir>.tmp` 再 `IOUtils.move(tmp, dir, {noOverwrite:true})`（Gecko 140 无 IOUtils.rename）。**启动自动安装**（`ensureInstalled()`，启动约 8s 后跑）：检测到 WPS 且加载项不健康（缺失/被改动/版本过旧——含本插件升级）就自动装好并 toast 一次；healthy / 没装 WPS 时静默。受 pref `autoInstall`（默认 true）把关——**`uninstall()` 必须把它关掉**（否则卸载会在下次启动被装回来），`install()` 把它重新打开（「重新安装/修复」=「撤销卸载」）。首次装插件 → 重启 Zotero → 自动装好，全程零设置操作。
+6. **幂等安装器 + 启动自动安装**：内容已正确且登记无误时什么都不动（WPS 对内容变化会重新弹「已被修改，是否继续加载」，无谓重写等于每次修复都让用户多点一次确认）。`force:true` 才无条件重写。先写 `<dir>.tmp` 再 `IOUtils.move(tmp, dir, {noOverwrite:true})`（Gecko 140 无 IOUtils.rename）。**启动自动安装**（`ensureInstalled()`，启动约 8s 后跑）：检测到 WPS 且加载项不健康（缺失/被改动/版本过旧——含本插件升级；jsapi 被关、信任记录被禁也算不健康）就自动装好并 toast 一次；healthy / 没装 WPS 时静默。**jsapi/信任记录的修复与文件重写解耦**——只修开关时不重写加载项文件（不触发「已被修改」弹窗）。受 pref `autoInstall`（默认 true）把关——**`uninstall()` 必须把它关掉**（否则卸载会在下次启动被装回来），`install()` 把它重新打开（「重新安装/修复」=「撤销卸载」）。首次装插件 → 重启 Zotero → 自动装好，全程零设置操作。
 7. **双更新通道**：① Zotero 原生更新器读 manifest 的 `update_url`（指向本仓库 main 的 `update.json`，CI 在 tag 构建时 append 新版本条目并提交回 main）；② 插件自带的每周检查（`update.js`，pref `autoUpdate` 默认开、`lastUpdateCheck` 记时间戳）走 Releases API，发现新版 toast 后**自动下载安装**，下载依次试 gh-proxy.com / ghfast.top / ghproxy.net CDN 前缀、GitHub 直连兜底（镜像优先——直连在部分网络被墙或最慢，2026-11 实测 gh-proxy 1.9s vs 直连 7.9s）。设置面板「插件更新」提供手动检查 + 下载安装 + 发行说明渲染（markdown 先整体 HTML 转义再打标，杜绝注入）。`lastUpdateCheck` 是 ms 纪元——**必须存字符串 pref**（setIntPref 是 int32，Date.now() 会静默回绕）。
 8. **Windows 强制前置集成对话框（focus.js 包 activate()）**：「文档首选项」「引注对话框」等全是 **Zotero 侧窗口**（`Zotero.Integration.displayDialog` → `Zotero.Utilities.Internal.activate(win)`），而 activate 的 Windows 分支只有 `win.focus()`+任务栏闪烁——前台锁不让后台进程抢前台，用户正点在 WPS 里，对话框就被压在 WPS 后面（时好时坏全看 Windows 是否恰好授权；mac/Linux 分支都有 ctypes 实现，Windows 是 Zotero 自己的缺口）。修法：插件启动时**包一层** `Zotero.Utilities.Internal.activate`（`__wpsForeground` 标记防叠层，shutdown 还原），js-ctypes 补上：`nsIBaseWindow.nativeHandle` 取 HWND → `AttachThreadInput(自己, 前台线程)` 借身份 → `SetForegroundWindow`（被拒再 `BringWindowToTop`；仍被拒则短暂 `HWND_TOPMOST` 盖上去 900ms 后落回）——核心是**只包 Zotero「想让某窗口到前面」的调用点，不改语义**，ctypes 失败静默退化原行为。HWND 归一化（`normalizeHandle`）与线程决策（`raisePlan`）是纯函数，离线可测。
 ## /wps-citation/* 端点（令牌守卫，查询串 `?t=`）
@@ -53,7 +55,7 @@ update.json               Zotero 原生更新清单（CI 维护；插件的每�
 - `execCommand` — 开始一次引用操作（事务第一条命令随响应返回）
 - `respond` — 回传上一条命令的执行结果，领下一条；Document.complete 后事务复位
 - `heartbeat` — 事务期间 5s 一次的心跳（WPS 中途关闭时 Zotero 借此收尾）
-- `status` — 全量状态（healthy/issues/wps/addon/installed/upToDate/registered），curl 可驱动做实机自检
+- `status` — 全量状态（healthy/issues/wps/addon/installed/upToDate/registered/jsapi/auth），curl 可驱动做实机自检
 - `openUrl {url}` — 用系统默认浏览器打开 http(s) 网页（加载项「帮助」按钮 → genepad.cn/wps-citation；scheme 白名单校验）
 - `install {force?}` / `uninstall` — 与设置面板按钮同一代码路径
 
@@ -85,6 +87,7 @@ node tests/wps.test.mjs       # 离线全套（无需 Zotero、无需 WPS）
 8. **Linux（WSL）实弹**：WPS 官方 deb/rpm 固定装在 `/opt/kingsoft/wps-office`（二进制 `office6/wps`），jsaddons 落 `~/.local/share/Kingsoft/wps/jsaddons`（XDG_DATA_HOME 优先）——机制与 Windows 同构（实测：检测/安装/信任弹窗/引文写入全链路跑通）。WSL mirrored 网络下 23119 可能被 Windows 侧 Zotero 占用（端口镜像共享）——Zotero 换到 23119-23131 扫描段内其他端口即可，加载项会自己扫到。
 9. **payload 增文件必须同步清单**：wps.js 的 ADDON_FILES 与 wps-addon/ 目录、build-xpi.mjs 的校验、tests/wps.test.mjs 的清单断言——不一致会在构建/测试时直接报错（这是特性，别绕过）。
 10. **端到端自动化的工具链教训**（历史：%LOCALAPPDATA%\Temp\wpsfix-tools\）：① 驾驭 Zotero 窗口用 e2e eval 钩子，驾驭加载项页面用本地中枢 hub（长轮询下发 JS）+ 注入的 e2e-harness.js；**hub 必须按页面 id 路由**——WPS 重启后旧页面的死轮询会把命令抢走丢掉；② 模拟客户端直接打 `execCommand/respond` 可以完全脱离页面验证 busy/挂起/恢复，比在页面里拦 `ZW.Doc.dispatch` 稳得多；③ 强杀 WPS 后下一次启动可能整个卡死（有进程无窗口），要「杀到进程归零 + 30s 没见到页面登记就再杀一次重启」；④ **人在机器前时 PIL ImageGrab 截屏可用**（离开/锁屏会话才是「句柄无效」），CUA 按窗口 pid 绑定，别绑到无窗口的渲染进程；WPS 功能区选项卡不在 UIA 树里，按截图坐标真点。⑤ **先截图确认再动进程**——「无窗口」多数是绑错了 pid，不是卡死；强杀会把用户正开着的 WPS 连人带文档一起带走（实机教训）。
+11. **「WPS 没启用 jsapi/JSA」有两道闸，别只查文件**：① 安装目录 `office6\cfgs\oem.ini` 的 `[Support] JsApiPlugin`——官方启用写法就是把它设为 `true`；**新版个人版没有该配置、通道默认开**（实测 12.1 个人版的 oem.ini 全是安装器加密残留、根本没有 [Support] 段），企业/定制包才可能显式 false。只有明确 false 才在启动自动路径写；「有文件没配置」留给手动修复补显式 true（不动没坏的配置）。oem.ini 装在 Program Files（企业版）时写不进去＝需要管理员，带手动指引不抛错。文件字节安全：UTF-8 严格解码失败退 latin1（解码/编码是恒等变换，GBK 注释原样保留），写入内容纯 ASCII，CRLF/LF 跟随原文件。② 信任记录 `jsaddons\authaddin.json`：对「是否信任」弹窗点「否」→ 条目 `enable=false`，**WPS 从此静默禁用、永不再问**（论坛与实机共同结论）——改回 true 即恢复。两道都在 `overview()` 里体检（issues/jsapi/auth 字段），修复与文件重写解耦（见决策 6）。
 
 ## 约定
 
