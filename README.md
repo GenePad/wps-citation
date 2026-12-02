@@ -9,7 +9,9 @@
 
 ## 安装
 
-1. 从 [Releases](https://github.com/GenePad/wps-citation/releases/latest) 下载 `wps-citation-<版本>.xpi`。
+1. 下载插件（单个 .xpi 文件，任选其一）：
+   - [GenePad 直链](https://genepad.cn/release/wps-citation.xpi) —— 最新版 .xpi，境内访问速度较优；
+   - [GitHub Releases](https://github.com/GenePad/wps-citation/releases/latest) —— 版本化 `wps-citation-<版本>.xpi` 与源码，GitHub 直连受限时可经加速镜像前缀下载。
 2. Zotero → 工具 → 插件。
 
    ![Zotero 菜单栏「工具」下拉菜单里的「插件」](docs/screenshots/01-zotero-tools-plugins.png)
