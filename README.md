@@ -1,5 +1,8 @@
 # WPS Citation
 
+[![已收录 Zotero 中文社区](https://img.shields.io/badge/Zotero中文社区-收录-CC2936)](https://zotero-chinese.com/plugins/#plugin=GenePad/wps-citation)
+[![下载量](https://img.shields.io/github/downloads/GenePad/wps-citation/total?label=下载量)](https://github.com/GenePad/wps-citation/releases)
+
 给 Zotero 加上 **WPS 文字（WPS Writer）的文献引用支持**。Zotero 官方的文字处理软件集成只有 Word、LibreOffice 和 Google Docs，没有 WPS——本插件把它补上：装好后 WPS 功能区多一个「**zotero citation in WPS**」选项卡，用法与 Word 版一致。
 
 - 添加 / 编辑引文
